@@ -301,6 +301,88 @@ def get_category(filename):
     return "Other"
 
 
+def load_organization_rules(workspace):
+    rules_path = workspace / "organization_rules.json"
+    if not rules_path.exists():
+        return []
+    try:
+        rules = json.loads(rules_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        app.logger.exception("Could not read organization rules.")
+        raise
+    if not isinstance(rules, list):
+        raise ValueError("Organization rules must be a list.")
+    return rules
+
+
+def save_organization_rules(workspace, rules):
+    try:
+        (workspace / "organization_rules.json").write_text(
+            json.dumps(rules, ensure_ascii=False, indent=2),
+            encoding="utf-8"
+        )
+        return True
+    except OSError:
+        app.logger.exception("Could not save organization rules.")
+        return False
+
+
+def validate_organization_rule(payload, rule_id=None):
+    if not isinstance(payload, dict):
+        return None, "Enter a valid rule."
+    name = str(payload.get("name", "")).strip()
+    match_type = payload.get("match_type")
+    value = str(payload.get("value", "")).strip()
+    category = payload.get("category")
+    if not name or len(name) > 60:
+        return None, "Rule names must be between 1 and 60 characters."
+    if match_type not in {"keyword", "regex", "extension", "min_size", "max_size"}:
+        return None, "Choose a supported match type."
+    if category not in FILE_TYPES:
+        return None, "Choose a supported category."
+    if not value or len(value) > 128:
+        return None, "Rule values must be between 1 and 128 characters."
+    if match_type == "regex":
+        try:
+            re.compile(value, re.IGNORECASE)
+        except re.error:
+            return None, "Enter a valid regular expression."
+    elif match_type == "extension":
+        value = value.removeprefix(".").lower()
+        if not re.fullmatch(r"[a-z0-9]{1,16}", value):
+            return None, "Enter a valid file extension."
+    elif match_type in {"min_size", "max_size"}:
+        if not value.isdecimal() or int(value) > 20 * 1024 * 1024 * 1024:
+            return None, "Enter a file size threshold in bytes (up to 20 GB)."
+        value = str(int(value))
+    return {
+        "id": rule_id or secrets.token_hex(8),
+        "name": name,
+        "match_type": match_type,
+        "value": value,
+        "category": category
+    }, None
+
+
+def category_for_upload(filename, size, rules):
+    for rule in rules:
+        match_type = rule.get("match_type")
+        value = rule.get("value", "")
+        if not isinstance(value, str):
+            continue
+        if match_type == "keyword" and value.casefold() in filename.casefold():
+            return rule["category"]
+        if match_type == "regex" and re.search(value, filename, re.IGNORECASE):
+            return rule["category"]
+        if match_type == "extension" and Path(filename).suffix.lower() == f".{value.lower()}":
+            return rule["category"]
+        if match_type == "min_size" and size >= int(value):
+            return rule["category"]
+        if match_type == "max_size" and size <= int(value):
+            return rule["category"]
+    return get_category(filename)
+
+
 def unique_path(folder, filename):
     destination = folder / filename
     stem = Path(filename).stem
@@ -1115,6 +1197,44 @@ def api_stats():
     return jsonify(stats)
 
 
+@app.route("/api/rules", methods=["GET", "POST"])
+@login_required
+def api_organization_rules():
+    workspace = current_workspace()
+    try:
+        rules = load_organization_rules(workspace)
+    except (ValueError, json.JSONDecodeError, OSError):
+        return jsonify({"error": "Could not load organization rules."}), 500
+    if request.method == "GET":
+        return jsonify({"rules": rules})
+
+    rule, error = validate_organization_rule(request.get_json(silent=True))
+    if error:
+        return jsonify({"error": error}), 400
+    if len(rules) >= 50:
+        return jsonify({"error": "You can save up to 50 organization rules."}), 400
+    rules.append(rule)
+    if not save_organization_rules(workspace, rules):
+        return jsonify({"error": "Could not save the organization rule."}), 500
+    return jsonify({"rule": rule, "rules": rules}), 201
+
+
+@app.route("/api/rules/<rule_id>", methods=["DELETE"])
+@login_required
+def delete_organization_rule(rule_id):
+    workspace = current_workspace()
+    try:
+        rules = load_organization_rules(workspace)
+    except (ValueError, json.JSONDecodeError, OSError):
+        return jsonify({"error": "Could not load organization rules."}), 500
+    updated_rules = [rule for rule in rules if rule.get("id") != rule_id]
+    if len(updated_rules) == len(rules):
+        return jsonify({"error": "Organization rule not found."}), 404
+    if not save_organization_rules(workspace, updated_rules):
+        return jsonify({"error": "Could not save the organization rule."}), 500
+    return jsonify({"message": "Organization rule deleted.", "rules": updated_rules})
+
+
 @app.route("/api/files")
 @login_required
 def api_files():
@@ -1546,6 +1666,10 @@ def organize_files():
     skip_duplicates = request.form.get("skip_duplicates") == "true"
     cleanup_expired_downloads()
     workspace = current_workspace()
+    try:
+        organization_rules = load_organization_rules(workspace)
+    except (ValueError, json.JSONDecodeError, OSError):
+        return jsonify({"error": "Could not load organization rules."}), 500
     upload_folder = workspace / "uploads"
     organized_folder = workspace / "organized"
     results = []
@@ -1569,7 +1693,7 @@ def organize_files():
             duplicate = digest in seen_content
             seen_content.add(digest)
 
-            category = get_category(filename)
+            category = category_for_upload(filename, len(content), organization_rules)
             destination = unique_path(organized_root / category, filename)
             if not (skip_duplicates and duplicate):
                 destination.parent.mkdir(parents=True, exist_ok=True)
