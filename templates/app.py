@@ -426,6 +426,14 @@ def format_size(size):
     return f"{size / (1024 * 1024 * 1024):.1f} GB"
 
 
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def load_history(workspace=None):
     history_file = (workspace / "activity_history.json") if workspace else HISTORY_FILE
     if not history_file.is_file():
@@ -441,8 +449,22 @@ def save_history(entries, workspace=None):
     history_file = (workspace / "activity_history.json") if workspace else HISTORY_FILE
     try:
         history_file.write_text(json.dumps(entries[:100], ensure_ascii=False, indent=2), encoding="utf-8")
+        return True
     except OSError:
-        pass
+        app.logger.exception("Could not save activity history.")
+        return False
+
+
+def public_history(entries):
+    public_fields = {
+        "id", "date", "status", "files_processed", "files_organized",
+        "duplicates", "categories_created", "filenames", "undoable", "undone"
+    }
+    return [
+        {key: entry[key] for key in public_fields if key in entry}
+        for entry in entries
+        if isinstance(entry, dict)
+    ]
 
 
 def load_metadata(workspace=None):
@@ -615,7 +637,7 @@ def build_stats():
         "extension_counts": dict(sorted(extension_counts.items(), key=lambda item: item[1], reverse=True)[:8]),
         "recent_uploaded": sorted(uploaded, key=lambda item: item["modified"], reverse=True)[:8],
         "recent_organized": organized[:8],
-        "history": load_history(workspace)[:20]
+        "history": public_history(load_history(workspace)[:20])
     }
 
 
@@ -1706,7 +1728,7 @@ def bulk_update_files():
 @app.route("/api/history")
 @login_required
 def api_history():
-    return jsonify({"history": load_history(current_workspace())})
+    return jsonify({"history": public_history(load_history(current_workspace()))})
 
 
 @app.route("/files/download/<path:relative_path>")
