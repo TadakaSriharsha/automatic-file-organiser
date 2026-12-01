@@ -125,6 +125,7 @@ async function loadRules() {
 }
 
 async function loadFiles() {
+  if (!organizedFiles.length) showFileSkeletons();
   try {
     const response = await fetch("/api/files");
     if (!response.ok) throw new Error("Unable to load files");
@@ -136,6 +137,18 @@ async function loadFiles() {
     renderDirectoryTree();
   } catch (error) {
     showToast(error.message);
+  }
+}
+
+function showFileSkeletons() {
+  const grid = $("fileExplorer");
+  if (!grid) return;
+  grid.replaceChildren();
+  for (let index = 0; index < 8; index += 1) {
+    const tile = document.createElement("div");
+    tile.className = "file-skeleton";
+    tile.innerHTML = '<span></span><i></i><b></b>';
+    grid.appendChild(tile);
   }
 }
 
