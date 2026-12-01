@@ -22,6 +22,11 @@ from werkzeug.utils import secure_filename
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
+
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATE_FOLDER = BASE_DIR
 STATIC_FOLDER = BASE_DIR / "statics"
@@ -541,6 +546,15 @@ def build_library():
             custom_folder = len(parts) > 2 and parts[0] == "Folders"
             category = get_category(path.name) if custom_folder or len(parts) == 1 else parts[0]
             item_metadata = file_metadata.get(relative_path, {})
+            image_dimensions = None
+            if Image is not None and path.suffix.lower() in {
+                ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff"
+            }:
+                try:
+                    with Image.open(path) as image:
+                        image_dimensions = {"width": image.width, "height": image.height}
+                except (OSError, ValueError, Image.DecompressionBombError):
+                    app.logger.warning("Could not read image dimensions for %s.", relative_path)
             files.append({
                 "filename": path.name,
                 "category": category,
@@ -548,6 +562,8 @@ def build_library():
                 "size": stat.st_size,
                 "size_label": format_size(stat.st_size),
                 "modified": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
+                "extension": path.suffix.lower(),
+                "image_dimensions": image_dimensions,
                 "last_opened": item_metadata.get("last_opened", ""),
                 "relative_path": relative_path,
                 "previewable": path.suffix.lower() in {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg", ".pdf", ".txt", ".md", ".csv", ".json", ".xml", ".html", ".css", ".js", ".log"},

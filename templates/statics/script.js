@@ -304,7 +304,10 @@ async function openFilePreview(file) {
   file.last_opened = new Date().toISOString();
   $("filePreviewModal").hidden = false;
   $("previewModalTitle").textContent = file.filename;
-  $("previewModalMeta").innerHTML = `<span>${escapeHtml(file.category)}</span><span>${escapeHtml(file.size_label)}</span><span>${escapeHtml(file.relative_path)}</span>`;
+  const dimensions = file.image_dimensions
+    ? `${file.image_dimensions.width} × ${file.image_dimensions.height}px`
+    : "";
+  $("previewModalMeta").innerHTML = `<span>${escapeHtml(file.category)}</span><span>${escapeHtml(file.size_label)}</span><span>${escapeHtml(file.extension || "No extension")}</span>${dimensions ? `<span>${escapeHtml(dimensions)}</span>` : ""}<span>${escapeHtml(file.relative_path)}</span>`;
   $("previewFavoriteBtn").textContent = file.favorite ? "★ Favorited" : "☆ Favorite";
   $("previewDownloadBtn").href = `/files/download/${encodeURIComponent(file.relative_path).replace(/%2F/g, "/")}`;
   const body = $("previewModalBody");
@@ -623,6 +626,32 @@ function addFiles(files) {
   else if (files.length) showToast(`${files.length} file${files.length === 1 ? "" : "s"} added to the queue`);
 }
 
+function readDirectoryEntries(reader) {
+  return new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+}
+
+function readDroppedFile(entry) {
+  return new Promise((resolve, reject) => entry.file(resolve, reject));
+}
+
+async function collectDroppedEntry(entry, collected) {
+  if (queuedFiles.length + collected.length >= MAX_FILES) return;
+  if (entry.isFile) {
+    collected.push(await readDroppedFile(entry));
+    return;
+  }
+  if (!entry.isDirectory) return;
+  const reader = entry.createReader();
+  while (queuedFiles.length + collected.length < MAX_FILES) {
+    const entries = await readDirectoryEntries(reader);
+    if (!entries.length) return;
+    for (const child of entries) {
+      await collectDroppedEntry(child, collected);
+      if (queuedFiles.length + collected.length >= MAX_FILES) return;
+    }
+  }
+}
+
 function renderCategoryPreview() {
   const container = $("categoryPreview");
   container.replaceChildren();
@@ -733,7 +762,23 @@ $("themeSetting").checked = false;
 
 ["dragenter","dragover"].forEach(name => $("dropZone").addEventListener(name, event => { event.preventDefault(); $("dropZone").classList.add("drag-over"); }));
 $("dropZone").addEventListener("dragleave", () => $("dropZone").classList.remove("drag-over"));
-$("dropZone").addEventListener("drop", event => { event.preventDefault(); $("dropZone").classList.remove("drag-over"); addFiles(event.dataTransfer.files); });
+$("dropZone").addEventListener("drop", async event => {
+  event.preventDefault();
+  $("dropZone").classList.remove("drag-over");
+  const items = Array.from(event.dataTransfer.items || []);
+  const entries = items.map(item => item.webkitGetAsEntry?.()).filter(Boolean);
+  if (!entries.some(entry => entry.isDirectory)) {
+    addFiles(event.dataTransfer.files);
+    return;
+  }
+  try {
+    const collected = [];
+    for (const entry of entries) await collectDroppedEntry(entry, collected);
+    addFiles(collected);
+  } catch {
+    showToast("Could not read the dropped folder. Try choosing it with the folder picker.");
+  }
+});
 $("dropZone").addEventListener("click", event => {
   if (!event.target.closest("label")) $("fileInput").click();
 });
