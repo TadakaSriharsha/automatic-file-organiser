@@ -458,7 +458,8 @@ def save_history(entries, workspace=None):
 def public_history(entries):
     public_fields = {
         "id", "date", "status", "files_processed", "files_organized",
-        "duplicates", "categories_created", "filenames", "undoable", "undone"
+        "duplicates", "quarantined", "categories_created", "filenames",
+        "undoable", "undone"
     }
     return [
         {key: entry[key] for key in public_fields if key in entry}
@@ -1556,7 +1557,8 @@ def api_trash():
             "original_path": item.get("original_path", ""),
             "deleted_at": item.get("deleted_at", ""),
             "size": target.stat().st_size,
-            "size_label": format_size(target.stat().st_size)
+            "size_label": format_size(target.stat().st_size),
+            "quarantined_duplicate": item.get("quarantined_duplicate") is True
         })
     files.sort(key=lambda item: item["deleted_at"], reverse=True)
     return jsonify({"files": files})
@@ -1916,7 +1918,12 @@ def organize_files():
         if total_size > MAX_UPLOAD_SIZE:
             return jsonify({"error": "Total upload size exceeds 20 MB."}), 413
 
-    skip_duplicates = request.form.get("skip_duplicates") == "true"
+    duplicate_action = request.form.get("duplicate_action")
+    if duplicate_action is None:
+        duplicate_action = "skip" if request.form.get("skip_duplicates") == "true" else "keep"
+    if duplicate_action not in {"keep", "skip", "quarantine"}:
+        return jsonify({"error": "Choose a valid duplicate handling option."}), 400
+    skip_duplicates = duplicate_action == "skip"
     cleanup_expired_downloads()
     workspace = current_workspace()
     try:
@@ -1975,13 +1982,37 @@ def organize_files():
             seen_content.add(digest)
 
             category = category_for_upload(filename, len(content), organization_rules)
-            if skip_duplicates and duplicate:
+            if duplicate and skip_duplicates:
                 results.append({
                     "filename": filename,
                     "category": category,
                     "size": len(content),
                     "duplicate": True,
                     "path": None
+                })
+                continue
+            if duplicate and duplicate_action == "quarantine":
+                trash_root = workspace / "trash"
+                trash_root.mkdir(parents=True, exist_ok=True)
+                trash_id = secrets.token_urlsafe(12)
+                quarantine_path = unique_path(trash_root, f"{trash_id}{Path(filename).suffix}")
+                quarantine_path.write_bytes(content)
+                metadata["trash"][trash_id] = {
+                    "filename": filename,
+                    "original_path": f"{category}/{filename}",
+                    "stored_path": quarantine_path.relative_to(workspace).as_posix(),
+                    "deleted_at": datetime.now(timezone.utc).isoformat(),
+                    "file_metadata": {"sha256": digest.hex()},
+                    "quarantined_duplicate": True
+                }
+                metadata_dirty = True
+                results.append({
+                    "filename": filename,
+                    "category": category,
+                    "size": len(content),
+                    "duplicate": True,
+                    "path": None,
+                    "quarantined": True
                 })
                 continue
 
@@ -2026,6 +2057,7 @@ def organize_files():
 
     metadata_saved = not metadata_dirty or save_metadata(metadata, workspace)
     duplicate_count = sum(file["duplicate"] for file in results)
+    quarantined_count = sum(file.get("quarantined") is True for file in results)
     included_results = [file for file in results if file["path"]]
     included_count = len(included_results)
     categories_created = sorted({file["category"] for file in included_results})
@@ -2037,6 +2069,7 @@ def organize_files():
         "files_processed": len(results),
         "files_organized": included_count,
         "duplicates": duplicate_count,
+        "quarantined": quarantined_count,
         "categories_created": categories_created,
         "filenames": [file["filename"] for file in included_results],
         "undo_files": undo_files,
@@ -2049,6 +2082,8 @@ def organize_files():
         "total": len(results),
         "included": included_count,
         "duplicates": duplicate_count,
+        "quarantined": quarantined_count,
+        "duplicate_action": duplicate_action,
         "skip_duplicates": skip_duplicates,
         "metadata_saved": metadata_saved,
         "history_saved": history_saved,

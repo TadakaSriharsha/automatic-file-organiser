@@ -121,7 +121,7 @@
                             </div>
                             <div class="progress-panel" id="progressPanel" hidden><div><span id="progressText">Uploading…</span><strong id="progressPercent">0%</strong></div><div class="progress-track"><span id="progressFill"></span></div></div>
                             <div class="organize-actions">
-                                <label class="check-option"><input id="skipDuplicates" type="checkbox"> Skip exact duplicates</label>
+                                <label class="duplicate-select-label">Duplicate handling<select id="duplicateAction"><option value="keep">Review and keep</option><option value="skip">Skip exact duplicates</option><option value="quarantine">Quarantine duplicates</option></select></label>
                                 <button class="primary-button" id="organizeBtn" type="button" disabled>Preview & organize <span>→</span></button>
                             </div>
                         </section>

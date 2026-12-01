@@ -543,7 +543,8 @@ function renderTrash(files) {
   files.forEach(file => {
     const row = document.createElement("article");
     row.className = "folder-row";
-    row.innerHTML = `<span class="folder-row-icon">▤</span><div><strong>${escapeHtml(file.filename)}</strong><small>${escapeHtml(file.original_path)} · deleted ${escapeHtml(new Date(file.deleted_at).toLocaleString())} · ${escapeHtml(file.size_label)}</small></div><div class="folder-actions"><button class="secondary-button restore-file" type="button">Restore</button><button class="danger-button delete-file" type="button">Delete permanently</button></div>`;
+    const origin = file.quarantined_duplicate ? "Quarantined duplicate" : `deleted ${new Date(file.deleted_at).toLocaleString()}`;
+    row.innerHTML = `<span class="folder-row-icon">▤</span><div><strong>${escapeHtml(file.filename)}</strong><small>${escapeHtml(file.original_path)} · ${escapeHtml(origin)} · ${escapeHtml(file.size_label)}</small></div><div class="folder-actions"><button class="secondary-button restore-file" type="button">Restore</button><button class="danger-button delete-file" type="button">Delete permanently</button></div>`;
     row.querySelector(".restore-file").addEventListener("click", () => updateTrashFile(file.id, "POST"));
     row.querySelector(".delete-file").addEventListener("click", () => {
       if (window.confirm(`Permanently delete "${file.filename}"? This cannot be undone.`)) updateTrashFile(file.id, "DELETE");
@@ -713,7 +714,7 @@ async function applyOrganization() {
   if (!previewReady || !queuedFiles.length) return;
   const form = new FormData();
   queuedFiles.forEach(file => form.append("files", file));
-  form.append("skip_duplicates", String($("skipDuplicates").checked));
+  form.append("duplicate_action", $("duplicateAction").value);
   $("progressPanel").hidden = false;
   $("progressFill").style.width = "8%";
   $("progressPercent").textContent = "8%";
@@ -741,7 +742,7 @@ async function applyOrganization() {
       $("progressPercent").textContent = "100%";
       $("progressText").textContent = "Organization complete";
       const duplicateSummary = data.duplicates
-        ? ` ${data.duplicates} exact duplicate${data.duplicates === 1 ? "" : "s"} found; ${data.included} file${data.included === 1 ? "" : "s"} saved.`
+        ? ` ${data.duplicates} exact duplicate${data.duplicates === 1 ? "" : "s"} found; ${data.included} organized, ${data.quarantined || 0} quarantined.`
         : "";
       if (data.metadata_saved === false || data.history_saved === false) {
         showToast("Files were organized, but some metadata or activity could not be saved.");
@@ -1009,11 +1010,19 @@ $("sidebarLogoutBtn")?.addEventListener("click", async () => {
   }
 });
 
-$("duplicateSetting").addEventListener("change", event => { localStorage.setItem("fileflow-duplicates", String(event.target.checked)); $("skipDuplicates").checked=event.target.checked; });
+$("duplicateSetting").addEventListener("change", event => {
+  const action = event.target.checked ? "skip" : "keep";
+  localStorage.setItem("fileflow-duplicate-action", action);
+  $("duplicateAction").value = action;
+});
+$("duplicateAction").addEventListener("change", event => {
+  localStorage.setItem("fileflow-duplicate-action", event.target.value);
+  $("duplicateSetting").checked = event.target.value === "skip";
+});
 $("viewSetting").addEventListener("change", event => { localStorage.setItem("fileflow-grid-view", String(event.target.checked)); if(event.target.checked) $("gridViewBtn").click(); else $("listViewBtn").click(); });
 $("resetSettingsBtn").addEventListener("click", () => {
-  localStorage.removeItem("fileflow-theme"); localStorage.removeItem("fileflow-duplicates"); localStorage.removeItem("fileflow-grid-view");
-  applyTheme("dark"); $("duplicateSetting").checked=false; $("viewSetting").checked=true; $("skipDuplicates").checked=false; showToast("Settings reset");
+  localStorage.removeItem("fileflow-theme"); localStorage.removeItem("fileflow-duplicates"); localStorage.removeItem("fileflow-duplicate-action"); localStorage.removeItem("fileflow-grid-view");
+  applyTheme("dark"); $("duplicateSetting").checked=false; $("viewSetting").checked=true; $("duplicateAction").value="keep"; showToast("Settings reset");
 });
 
 window.addEventListener("scroll", () => $("backToTop").classList.toggle("show", window.scrollY > 400));
@@ -1021,9 +1030,10 @@ $("backToTop").addEventListener("click", () => window.scrollTo({top:0,behavior:"
 
 const savedTheme = localStorage.getItem("fileflow-theme") || "dark";
 applyTheme(savedTheme);
-const duplicatePreference = localStorage.getItem("fileflow-duplicates") === "true";
-$("duplicateSetting").checked = duplicatePreference;
-$("skipDuplicates").checked = duplicatePreference;
+const duplicatePreference = localStorage.getItem("fileflow-duplicate-action") ||
+  (localStorage.getItem("fileflow-duplicates") === "true" ? "skip" : "keep");
+$("duplicateAction").value = duplicatePreference;
+$("duplicateSetting").checked = duplicatePreference === "skip";
 const gridPreference = localStorage.getItem("fileflow-grid-view");
 $("viewSetting").checked = gridPreference !== "false";
 
