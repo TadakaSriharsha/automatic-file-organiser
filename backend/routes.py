@@ -16,7 +16,7 @@ from email.message import EmailMessage
 from contextlib import contextmanager
 from functools import wraps
 
-from flask import Flask, jsonify, render_template, request, send_file, send_from_directory, url_for, session, redirect
+from flask import Flask, Response, jsonify, render_template, request, send_file, send_from_directory, url_for, session, redirect
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from werkzeug.utils import secure_filename
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -1792,12 +1792,20 @@ def download_workspace_archive():
         temporary_directory.cleanup()
         app.logger.exception("Could not create a workspace archive.")
         return jsonify({"error": "Could not create the ZIP archive."}), 500
-    response = send_file(
-        archive_path,
-        mimetype="application/zip",
-        as_attachment=True,
-        download_name="fileflow-workspace.zip"
-    )
+    def stream_archive():
+        try:
+            with archive_path.open("rb") as archive:
+                while True:
+                    chunk = archive.read(64 * 1024)
+                    if not chunk:
+                        break
+                    yield chunk
+        finally:
+            temporary_directory.cleanup()
+
+    response = Response(stream_archive(), mimetype="application/zip")
+    response.headers["Content-Disposition"] = 'attachment; filename="fileflow-workspace.zip"'
+    response.headers["Content-Length"] = str(archive_path.stat().st_size)
     response.headers["Cache-Control"] = "private, no-store"
     response.call_on_close(temporary_directory.cleanup)
     return response

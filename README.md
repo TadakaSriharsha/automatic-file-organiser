@@ -28,7 +28,7 @@ FileFlow is a Flask and SQLite file organizer built around a simple idea: your f
 | Drag-and-drop, folder drops, and batch upload | Recently opened and favorites | Recoverable trash and restore |
 | Per-user custom organization rules | Image, PDF, and text previews | Pattern-based batch rename |
 | SHA-256 duplicate review, skip, or quarantine | Image dimensions and file metadata | Undo the last organization batch |
-| Custom folders, tags, and collections | Activity history and analytics | Files are not overwritten |
+| Custom folders, tags, and collections | Collapsible directory tree and ZIP bundle | Activity history and analytics |
 
 Supported categories include images, documents, spreadsheets, presentations, video, audio, code, archives, and other file types. Uploads are limited to **20 MB total** and **100 files per batch**. Exact duplicates are checked with SHA-256; skipping them is optional.
 
