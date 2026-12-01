@@ -49,7 +49,19 @@ Organization creates managed copies in your FileFlow workspace. Moving a file ne
 - **Authentication:** Password hashing, server-tracked sessions, email verification, and password reset
 - **File safety:** Per-user storage, upload limits, supported previews, CSRF protection, and SHA-256 duplicate checks
 
+## Project layout
+
+```text
+backend/routes.py       Flask application and HTTP routes
+services/organizer.py   Categories, rule validation, hashing, and safe paths
+templates/              Jinja pages
+static/                 CSS and browser JavaScript
+uploads/                Local development upload storage
+```
+
 ## Run locally
+
+Use Python 3.11 or newer.
 
 ```powershell
 python -m pip install -r requirements.txt
