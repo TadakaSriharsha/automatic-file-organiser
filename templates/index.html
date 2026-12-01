@@ -111,7 +111,7 @@
                             <div class="drop-zone" id="dropZone" tabindex="0" role="button" aria-label="Upload files">
                                 <input id="fileInput" type="file" multiple hidden>
                                 <input id="folderInput" type="file" webkitdirectory directory multiple hidden>
-                                <div class="drop-icon">⇧</div>
+                                <div class="drop-icon"><img id="dropIllustration" src="{{ url_for('static', filename='organize-motion.svg') }}" alt="" aria-hidden="true"><span id="dropIllustrationFallback" hidden>⇧</span></div>
                                 <h4>Drop files here</h4>
                                 <p>or <label for="fileInput">browse files</label> · <label for="folderInput">choose folder</label></p>
                             </div>
@@ -119,7 +119,7 @@
                                 <div class="queue-heading"><strong id="queueTitle">Upload queue</strong><button class="text-button" id="clearQueueBtn" type="button">Clear all</button></div>
                                 <div id="fileQueue" class="file-queue"></div>
                             </div>
-                            <div class="progress-panel" id="progressPanel" hidden><div><span id="progressText">Uploading…</span><strong id="progressPercent">0%</strong></div><div class="progress-track"><span id="progressFill"></span></div></div>
+                            <div class="progress-panel" id="progressPanel" hidden><div><span id="progressText">Uploading…</span><strong id="progressPercent">0%</strong></div><div class="progress-track" id="progressTrack"><span id="progressFill"></span></div></div>
                             <div class="organize-actions">
                                 <label class="duplicate-select-label">Duplicate handling<select id="duplicateAction"><option value="keep">Review and keep</option><option value="skip">Skip exact duplicates</option><option value="quarantine">Quarantine duplicates</option></select></label>
                                 <button class="primary-button" id="organizeBtn" type="button" disabled>Preview & organize <span>→</span></button>

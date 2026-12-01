@@ -77,6 +77,11 @@ function showToast(message) {
   toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
 }
 
+function setDropState(state) {
+  $("dropZone").classList.remove("is-sorting", "is-complete");
+  if (state) $("dropZone").classList.add(state);
+}
+
 function navigate(page) {
   activeFileFilter = page === "favorites" || page === "recent" ? page : "all";
   const activePanel = activeFileFilter === "all" ? page : "explorer";
@@ -704,6 +709,7 @@ function updateQueue() {
 }
 
 function addFiles(files) {
+  setDropState(null);
   let remaining = MAX_UPLOAD_SIZE - queuedFiles.reduce((sum,file)=>sum+file.size,0);
   let rejected = [];
   Array.from(files).forEach(file => {
@@ -780,6 +786,8 @@ async function applyOrganization() {
   queuedFiles.forEach(file => form.append("files", file));
   form.append("duplicate_action", $("duplicateAction").value);
   $("progressPanel").hidden = false;
+  $("progressTrack").classList.remove("active");
+  setDropState("is-sorting");
   $("progressFill").style.width = "8%";
   $("progressPercent").textContent = "8%";
   $("progressText").textContent = "Uploading files…";
@@ -794,14 +802,21 @@ async function applyOrganization() {
     $("progressFill").style.width = `${percent}%`;
     $("progressPercent").textContent = `${percent}%`;
   };
+  request.upload.onload = () => {
+    $("progressText").textContent = "Sorting files and checking duplicates…";
+    $("progressTrack").classList.add("active");
+  };
   request.onload = () => {
     let data;
     try { data = JSON.parse(request.responseText); } catch {
       $("progressPanel").hidden = true;
+      setDropState(null);
       showToast("The server returned an unreadable response.");
       return;
     }
     if (request.status >= 200 && request.status < 300) {
+      setDropState("is-complete");
+      $("progressTrack").classList.remove("active");
       $("progressFill").style.width = "100%";
       $("progressPercent").textContent = "100%";
       $("progressText").textContent = "Organization complete";
@@ -823,22 +838,30 @@ async function applyOrganization() {
       updateQueue();
       $("organizationPreview").hidden = true;
       Promise.all([loadStats(), loadFiles(), loadFolders()]);
-      setTimeout(() => { $("progressPanel").hidden = true; $("progressFill").style.width = "0%"; }, 900);
+      setTimeout(() => { $("progressPanel").hidden = true; $("progressFill").style.width = "0%"; setDropState(null); }, 1400);
       return;
     }
     $("progressPanel").hidden = true;
+    $("progressTrack").classList.remove("active");
+    setDropState(null);
     showToast(data.error || "Unable to organize files");
   };
   request.onerror = () => {
     $("progressPanel").hidden = true;
+    $("progressTrack").classList.remove("active");
+    setDropState(null);
     showToast("Could not reach the server");
   };
   request.ontimeout = () => {
     $("progressPanel").hidden = true;
+    $("progressTrack").classList.remove("active");
+    setDropState(null);
     showToast("The upload took too long. Please try again.");
   };
   request.onabort = () => {
     $("progressPanel").hidden = true;
+    $("progressTrack").classList.remove("active");
+    setDropState(null);
   };
   request.send(form);
 }
@@ -881,6 +904,10 @@ $("dropZone").addEventListener("drop", async event => {
   } catch {
     showToast("Could not read the dropped folder. Try choosing it with the folder picker.");
   }
+});
+$("dropIllustration").addEventListener("error", () => {
+  $("dropIllustration").hidden = true;
+  $("dropIllustrationFallback").hidden = false;
 });
 $("dropZone").addEventListener("click", event => {
   if (!event.target.closest("label")) $("fileInput").click();
