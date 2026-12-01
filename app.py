@@ -1,4 +1,4 @@
-from templates.app import app
+from backend.routes import app
 
 
 if __name__ == "__main__":
