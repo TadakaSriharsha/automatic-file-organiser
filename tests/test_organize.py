@@ -277,6 +277,21 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(wrong.status_code, 401)
         self.assertNotIn("registered", wrong.json["error"].lower())
 
+    def test_signin_clears_an_expired_server_session(self):
+        anonymous = app.test_client()
+        with anonymous.session_transaction() as browser_session:
+            browser_session["user_id"] = 1
+            browser_session["session_id"] = "expired-session"
+            browser_session["csrf_token"] = "stale-token"
+
+        page = anonymous.get("/signin")
+        self.assertEqual(page.status_code, 200)
+        login = anonymous.post("/api/auth/login", json={
+            "email": "test@example.com",
+            "password": "SecurePass123"
+        })
+        self.assertEqual(login.status_code, 200)
+
     def test_logout_revokes_the_server_session(self):
         logout = self.client.post("/api/auth/logout")
         self.assertEqual(logout.status_code, 200)

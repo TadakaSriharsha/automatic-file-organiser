@@ -572,6 +572,8 @@ def signin():
     if request.method in {"GET", "HEAD"}:
         if current_user():
             return redirect(url_for("dashboard"))
+        if session.get("session_id"):
+            session.clear()
         return render_template("signin.html")
 
     payload = request.get_json(silent=True) or request.form
@@ -606,6 +608,8 @@ def signup():
     if request.method in {"GET", "HEAD"}:
         if current_user():
             return redirect(url_for("dashboard"))
+        if session.get("session_id"):
+            session.clear()
         return render_template("signup.html")
 
     payload = request.get_json(silent=True) or request.form
