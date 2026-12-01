@@ -743,7 +743,11 @@ async function applyOrganization() {
       const duplicateSummary = data.duplicates
         ? ` ${data.duplicates} exact duplicate${data.duplicates === 1 ? "" : "s"} found; ${data.included} file${data.included === 1 ? "" : "s"} saved.`
         : "";
-      showToast((data.message || "Files organized successfully") + duplicateSummary);
+      if (data.metadata_saved === false || data.history_saved === false) {
+        showToast("Files were organized, but some metadata or activity could not be saved.");
+      } else {
+        showToast((data.message || "Files organized successfully") + duplicateSummary);
+      }
       queuedFiles = [];
       updateQueue();
       $("organizationPreview").hidden = true;

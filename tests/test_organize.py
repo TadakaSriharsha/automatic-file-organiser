@@ -5,6 +5,8 @@ from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
+from PIL import Image
+
 import templates.app as app_module
 from templates.app import DOWNLOAD_FOLDER, app, download_organized_files
 
@@ -109,6 +111,20 @@ class OrganizerTests(unittest.TestCase):
             "Documents/notes.txt": b"same bytes",
             "Documents/copy.txt": b"same bytes"
         })
+
+    def test_existing_workspace_duplicates_can_be_skipped(self):
+        first = self.organize([("original.txt", b"same content")])
+        self.assertEqual(first.status_code, 200)
+
+        duplicate = self.organize([("renamed-copy.txt", b"same content")], skip_duplicates=True)
+        self.assertEqual(duplicate.status_code, 200)
+        self.assertEqual(duplicate.json["duplicates"], 1)
+        self.assertEqual(duplicate.json["included"], 0)
+        self.assertEqual(self.zip_contents(duplicate), {})
+        self.assertEqual(
+            [item["filename"] for item in self.client.get("/api/files").json["files"]],
+            ["original.txt"]
+        )
 
     def test_text_preview_returns_real_file_content(self):
         response = self.organize([("phase1-preview.txt", b"FileFlow preview text")])
@@ -288,6 +304,17 @@ class OrganizerTests(unittest.TestCase):
         files = self.client.get("/api/files").json["files"]
         file = next(item for item in files if item["filename"] == "recent.txt")
         self.assertTrue(file["last_opened"])
+
+    def test_image_metadata_includes_dimensions(self):
+        image_buffer = BytesIO()
+        Image.new("RGB", (5, 7), color="blue").save(image_buffer, format="PNG")
+        organized = self.organize([("dimensions.png", image_buffer.getvalue())])
+        self.assertEqual(organized.status_code, 200)
+
+        files = self.client.get("/api/files").json["files"]
+        image = next(item for item in files if item["filename"] == "dimensions.png")
+        self.assertEqual(image["extension"], ".png")
+        self.assertEqual(image["image_dimensions"], {"width": 5, "height": 7})
 
     def test_ai_routes_are_not_available(self):
         self.assertEqual(self.client.post("/ai-edit").status_code, 404)

@@ -525,6 +525,7 @@ def save_metadata(metadata, workspace=None):
         )
         return True
     except OSError:
+        app.logger.exception("Could not save workspace metadata.")
         return False
 
 
@@ -1927,11 +1928,30 @@ def organize_files():
     results = []
     seen_content = set()
     existing_hashes = set()
+    metadata = load_metadata(workspace)
+    metadata_dirty = False
     if organized_folder.is_dir():
         for existing_path in organized_folder.rglob("*"):
             if existing_path.is_file() and is_within_directory(organized_folder, existing_path):
                 try:
-                    existing_hashes.add(sha256_file(existing_path))
+                    stat = existing_path.stat()
+                    relative_path = existing_path.relative_to(organized_folder).as_posix()
+                    file_metadata = metadata["files"].setdefault(relative_path, {})
+                    digest = file_metadata.get("sha256")
+                    if (
+                        isinstance(digest, str)
+                        and re.fullmatch(r"[a-f0-9]{64}", digest)
+                        and file_metadata.get("sha256_size") == stat.st_size
+                        and file_metadata.get("sha256_mtime_ns") == stat.st_mtime_ns
+                    ):
+                        existing_hashes.add(digest)
+                        continue
+                    digest = sha256_file(existing_path)
+                    existing_hashes.add(digest)
+                    file_metadata["sha256"] = digest
+                    file_metadata["sha256_size"] = stat.st_size
+                    file_metadata["sha256_mtime_ns"] = stat.st_mtime_ns
+                    metadata_dirty = True
                 except OSError:
                     app.logger.exception("Could not hash an existing workspace file.")
     undo_files = []
@@ -1975,6 +1995,12 @@ def organize_files():
             persistent_destination.parent.mkdir(parents=True, exist_ok=True)
             persistent_destination.write_bytes(content)
             relative_path = persistent_destination.relative_to(organized_folder).as_posix()
+            persistent_stat = persistent_destination.stat()
+            file_metadata = metadata["files"].setdefault(relative_path, {})
+            file_metadata["sha256"] = digest.hex()
+            file_metadata["sha256_size"] = persistent_stat.st_size
+            file_metadata["sha256_mtime_ns"] = persistent_stat.st_mtime_ns
+            metadata_dirty = True
             undo_files.append({
                 "path": relative_path,
                 "upload_path": persistent_upload.name,
@@ -1998,6 +2024,7 @@ def organize_files():
                     archive.write(path, path.relative_to(organized_root).as_posix())
         os.replace(temporary_archive, download_path)
 
+    metadata_saved = not metadata_dirty or save_metadata(metadata, workspace)
     duplicate_count = sum(file["duplicate"] for file in results)
     included_results = [file for file in results if file["path"]]
     included_count = len(included_results)
@@ -2023,6 +2050,7 @@ def organize_files():
         "included": included_count,
         "duplicates": duplicate_count,
         "skip_duplicates": skip_duplicates,
+        "metadata_saved": metadata_saved,
         "history_saved": history_saved,
         "files": results,
         "download_url": url_for("download_organized_files", token=token)
