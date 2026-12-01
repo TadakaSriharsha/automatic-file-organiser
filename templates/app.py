@@ -15,9 +15,11 @@ from pathlib import Path
 from email.message import EmailMessage
 from contextlib import contextmanager
 from functools import wraps
+from typing import Literal
 
 from flask import Flask, jsonify, render_template, request, send_file, send_from_directory, url_for, session, redirect
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from werkzeug.utils import secure_filename
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -71,6 +73,48 @@ FILE_TYPES = {
     "Archives": [".zip", ".rar", ".7z", ".tar", ".gz"],
     "Other": []
 }
+
+
+class OrganizationRuleInput(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    match_type: Literal["keyword", "regex", "extension", "min_size", "max_size"]
+    value: str = Field(min_length=1, max_length=128)
+    category: str
+
+    @field_validator("name", "value")
+    @classmethod
+    def trim_required_text(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("This field cannot be empty.")
+        return value
+
+    @field_validator("category")
+    @classmethod
+    def check_category(cls, value):
+        if value not in FILE_TYPES:
+            raise ValueError("Choose a supported category.")
+        return value
+
+    @field_validator("value")
+    @classmethod
+    def validate_match_value(cls, value, info):
+        match_type = info.data.get("match_type")
+        if match_type == "regex":
+            try:
+                re.compile(value, re.IGNORECASE)
+            except re.error as error:
+                raise ValueError("Enter a valid regular expression.") from error
+        elif match_type == "extension":
+            value = value.removeprefix(".").lower()
+            if not re.fullmatch(r"[a-z0-9]{1,16}", value):
+                raise ValueError("Enter a valid file extension.")
+        elif match_type in {"min_size", "max_size"}:
+            if not value.isdecimal() or int(value) > 20 * 1024 * 1024 * 1024:
+                raise ValueError("Enter a file size threshold in bytes (up to 20 GB).")
+            value = str(int(value))
+        return value
+
 
 RISKY_EXTENSIONS = {
     ".exe", ".bat", ".cmd", ".com", ".dll", ".msi", ".scr", ".vbs", ".vbe",
@@ -333,40 +377,11 @@ def save_organization_rules(workspace, rules):
 
 
 def validate_organization_rule(payload, rule_id=None):
-    if not isinstance(payload, dict):
-        return None, "Enter a valid rule."
-    name = str(payload.get("name", "")).strip()
-    match_type = payload.get("match_type")
-    value = str(payload.get("value", "")).strip()
-    category = payload.get("category")
-    if not name or len(name) > 60:
-        return None, "Rule names must be between 1 and 60 characters."
-    if match_type not in {"keyword", "regex", "extension", "min_size", "max_size"}:
-        return None, "Choose a supported match type."
-    if category not in FILE_TYPES:
-        return None, "Choose a supported category."
-    if not value or len(value) > 128:
-        return None, "Rule values must be between 1 and 128 characters."
-    if match_type == "regex":
-        try:
-            re.compile(value, re.IGNORECASE)
-        except re.error:
-            return None, "Enter a valid regular expression."
-    elif match_type == "extension":
-        value = value.removeprefix(".").lower()
-        if not re.fullmatch(r"[a-z0-9]{1,16}", value):
-            return None, "Enter a valid file extension."
-    elif match_type in {"min_size", "max_size"}:
-        if not value.isdecimal() or int(value) > 20 * 1024 * 1024 * 1024:
-            return None, "Enter a file size threshold in bytes (up to 20 GB)."
-        value = str(int(value))
-    return {
-        "id": rule_id or secrets.token_hex(8),
-        "name": name,
-        "match_type": match_type,
-        "value": value,
-        "category": category
-    }, None
+    try:
+        validated = OrganizationRuleInput.model_validate(payload)
+    except ValidationError as error:
+        return None, error.errors()[0]["msg"]
+    return {"id": rule_id or secrets.token_hex(8), **validated.model_dump()}, None
 
 
 def category_for_upload(filename, size, rules):

@@ -42,10 +42,12 @@ class OrganizerTests(unittest.TestCase):
     def tearDown(self):
         self.metadata_directory.cleanup()
 
-    def organize(self, files, skip_duplicates=False):
+    def organize(self, files, skip_duplicates=False, duplicate_action=None):
         data = {"files": [(BytesIO(content), filename) for filename, content in files]}
         if skip_duplicates:
             data["skip_duplicates"] = "true"
+        if duplicate_action:
+            data["duplicate_action"] = duplicate_action
         return self.client.post("/organize", data=data, content_type="multipart/form-data")
 
     def zip_contents(self, response):
@@ -125,6 +127,25 @@ class OrganizerTests(unittest.TestCase):
             [item["filename"] for item in self.client.get("/api/files").json["files"]],
             ["original.txt"]
         )
+
+    def test_existing_duplicates_can_be_quarantined_and_restored(self):
+        self.assertEqual(self.organize([("original.txt", b"same content")]).status_code, 200)
+        quarantined = self.organize(
+            [("review-copy.txt", b"same content")],
+            duplicate_action="quarantine"
+        )
+        self.assertEqual(quarantined.status_code, 200)
+        self.assertEqual(quarantined.json["quarantined"], 1)
+        self.assertEqual(quarantined.json["included"], 0)
+
+        trash = self.client.get("/api/trash").json["files"]
+        self.assertEqual(len(trash), 1)
+        self.assertTrue(trash[0]["quarantined_duplicate"])
+        restored = self.client.post(f"/api/trash/{trash[0]['id']}")
+        self.assertEqual(restored.status_code, 200)
+        download = self.client.get("/files/download/Documents/review-copy.txt")
+        self.assertEqual(download.data, b"same content")
+        download.close()
 
     def test_text_preview_returns_real_file_content(self):
         response = self.organize([("phase1-preview.txt", b"FileFlow preview text")])
