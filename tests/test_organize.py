@@ -83,6 +83,25 @@ class OrganizerTests(unittest.TestCase):
             "Archives/backup.tar": b"archive"
         })
 
+    def test_workspace_archive_includes_all_organized_files(self):
+        organized = self.organize([
+            ("bundle-a.txt", b"alpha"),
+            ("bundle-b.png", b"beta")
+        ])
+        self.assertEqual(organized.status_code, 200)
+
+        archive_response = self.client.get("/api/files/archive")
+        self.assertEqual(archive_response.status_code, 200)
+        with zipfile.ZipFile(BytesIO(archive_response.data)) as archive:
+            self.assertEqual(
+                {name: archive.read(name) for name in archive.namelist()},
+                {
+                    "Documents/bundle-a.txt": b"alpha",
+                    "Images/bundle-b.png": b"beta"
+                }
+            )
+        archive_response.close()
+
     def test_exact_duplicates_are_reported_and_optionally_excluded(self):
         files = [
             ("notes.txt", b"same bytes"),

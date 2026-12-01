@@ -128,6 +128,7 @@ async function loadFiles() {
     populateExplorerFilters();
     selectedFiles = new Set([...selectedFiles].filter(path => organizedFiles.some(file => file.relative_path === path)));
     renderExplorer();
+    renderDirectoryTree();
   } catch (error) {
     showToast(error.message);
   }
@@ -396,7 +397,7 @@ function renderExplorer() {
     tile.dataset.path = file.relative_path;
     const preview = file.preview_type === "image"
       ? `<img src="/preview/${encodeURIComponent(file.relative_path).replace(/%2F/g, "/")}" alt="" loading="lazy">`
-      : fileIcon(file.filename);
+      : fileIcon(file.filename, file.size);
     const tags = (file.tags || []).slice(0, 3).map(tag => `<span class="file-tag">${escapeHtml(tag)}</span>`).join("");
     tile.innerHTML = `
       <label class="file-select" title="Select ${escapeHtml(file.filename)}"><input type="checkbox" ${selectedFiles.has(file.relative_path) ? "checked" : ""}></label>
@@ -531,6 +532,69 @@ function renderFolders() {
     row.querySelector(".folder-delete").addEventListener("click", () => requestFolderDelete(folder.name));
     container.appendChild(row);
   });
+}
+
+function renderDirectoryTree() {
+  const container = $("folderTree");
+  if (!container) return;
+  container.replaceChildren();
+  if (!organizedFiles.length) {
+    container.innerHTML = '<div class="empty-state"><div><strong>No organized files yet</strong><p>Upload files to build your directory.</p></div></div>';
+    return;
+  }
+  const root = { children: new Map(), files: [] };
+  organizedFiles.forEach(file => {
+    const parts = file.relative_path.split("/");
+    let node = root;
+    parts.slice(0, -1).forEach(part => {
+      if (!node.children.has(part)) node.children.set(part, { children: new Map(), files: [] });
+      node = node.children.get(part);
+    });
+    node.files.push(file);
+  });
+
+  function countFiles(node) {
+    return node.files.length + [...node.children.values()].reduce((count, child) => count + countFiles(child), 0);
+  }
+
+  function appendNode(name, node, parent, depth) {
+    const details = document.createElement("details");
+    details.className = "tree-node";
+    details.open = depth === 0;
+    const summary = document.createElement("summary");
+    summary.textContent = `${name} · ${countFiles(node)} file${countFiles(node) === 1 ? "" : "s"}`;
+    details.appendChild(summary);
+    const children = document.createElement("div");
+    children.className = "tree-children";
+    [...node.children.entries()]
+      .sort(([first], [second]) => first.localeCompare(second))
+      .forEach(([childName, child]) => appendNode(childName, child, children, depth + 1));
+    node.files
+      .sort((first, second) => first.filename.localeCompare(second.filename))
+      .forEach(file => {
+        const row = document.createElement("div");
+        row.className = "tree-file";
+        const open = document.createElement("button");
+        open.className = "tree-file-open";
+        open.type = "button";
+        open.textContent = `${fileIcon(file.filename, file.size)} ${file.filename}`;
+        open.title = `${file.category} · ${file.size_label}`;
+        open.addEventListener("click", () => openFilePreview(file));
+        const download = document.createElement("a");
+        download.className = "tree-file-download";
+        download.textContent = "Download";
+        download.href = `/files/download/${encodeURIComponent(file.relative_path).replace(/%2F/g, "/")}`;
+        download.setAttribute("aria-label", `Download ${file.filename}`);
+        row.append(open, download);
+        children.appendChild(row);
+      });
+    details.appendChild(children);
+    parent.appendChild(details);
+  }
+
+  [...root.children.entries()]
+    .sort(([first], [second]) => first.localeCompare(second))
+    .forEach(([name, node]) => appendNode(name, node, container, 0));
 }
 
 function renderTrash(files) {
@@ -741,8 +805,14 @@ async function applyOrganization() {
       $("progressFill").style.width = "100%";
       $("progressPercent").textContent = "100%";
       $("progressText").textContent = "Organization complete";
+      const duplicateNames = data.files
+        .filter(file => file.duplicate)
+        .slice(0, 3)
+        .map(file => file.filename)
+        .join(", ");
+      const moreDuplicates = data.duplicates > 3 ? `, and ${data.duplicates - 3} more` : "";
       const duplicateSummary = data.duplicates
-        ? ` ${data.duplicates} exact duplicate${data.duplicates === 1 ? "" : "s"} found; ${data.included} organized, ${data.quarantined || 0} quarantined.`
+        ? ` ${data.duplicates} exact duplicate${data.duplicates === 1 ? "" : "s"} found${duplicateNames ? ` (${duplicateNames}${moreDuplicates})` : ""}; ${data.included} organized, ${data.quarantined || 0} quarantined.`
         : "";
       if (data.metadata_saved === false || data.history_saved === false) {
         showToast("Files were organized, but some metadata or activity could not be saved.");
@@ -1030,8 +1100,10 @@ $("backToTop").addEventListener("click", () => window.scrollTo({top:0,behavior:"
 
 const savedTheme = localStorage.getItem("fileflow-theme") || "dark";
 applyTheme(savedTheme);
-const duplicatePreference = localStorage.getItem("fileflow-duplicate-action") ||
-  (localStorage.getItem("fileflow-duplicates") === "true" ? "skip" : "keep");
+const savedDuplicatePreference = localStorage.getItem("fileflow-duplicate-action");
+const duplicatePreference = ["keep", "skip", "quarantine"].includes(savedDuplicatePreference)
+  ? savedDuplicatePreference
+  : (localStorage.getItem("fileflow-duplicates") === "true" ? "skip" : "keep");
 $("duplicateAction").value = duplicatePreference;
 $("duplicateSetting").checked = duplicatePreference === "skip";
 const gridPreference = localStorage.getItem("fileflow-grid-view");

@@ -249,6 +249,17 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 
 .folders-card { padding:20px; }
+.directory-card { margin-top:14px; }
+.folder-tree { display:grid; gap:5px; margin-top:14px; }
+.tree-node { border:1px solid var(--border); border-radius:11px; background:var(--panel-2); }
+.tree-node>summary { padding:11px 13px; color:var(--text); cursor:pointer; font-size:10px; font-weight:700; list-style-position:inside; }
+.tree-node>summary::marker { color:#9da8ff; }
+.tree-children { display:grid; gap:5px; padding:0 10px 10px 24px; }
+.tree-file { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:36px; border-top:1px solid var(--border); }
+.tree-file-open,.tree-file-download { border:0; background:none; color:var(--text); font-size:9px; text-decoration:none; }
+.tree-file-open { overflow:hidden; padding:8px 0; text-align:left; text-overflow:ellipsis; white-space:nowrap; }
+.tree-file-open:hover,.tree-file-download:hover { color:#aab3ff; }
+.tree-file-download { flex:0 0 auto; color:var(--muted); }
 .folder-create-form { display:flex; gap:10px; max-width:620px; margin:18px 0; }
 .folder-create-form .search-box { min-width:0; }
 .folder-create-form .primary-button { flex:0 0 auto; }

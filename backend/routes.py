@@ -1770,6 +1770,39 @@ def download_library_file(relative_path):
     )
 
 
+@app.route("/api/files/archive")
+@login_required
+def download_workspace_archive():
+    workspace = current_workspace()
+    organized_root = workspace / "organized"
+    files = [
+        path for path in organized_root.rglob("*")
+        if path.is_file() and is_within_directory(organized_root, path)
+    ] if organized_root.is_dir() else []
+    if not files:
+        return jsonify({"error": "There are no organized files to download."}), 404
+
+    temporary_directory = tempfile.TemporaryDirectory(prefix="fileflow-archive-")
+    archive_path = Path(temporary_directory.name) / "fileflow-workspace.zip"
+    try:
+        with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path in files:
+                archive.write(path, path.relative_to(organized_root).as_posix())
+    except OSError:
+        temporary_directory.cleanup()
+        app.logger.exception("Could not create a workspace archive.")
+        return jsonify({"error": "Could not create the ZIP archive."}), 500
+    response = send_file(
+        archive_path,
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name="fileflow-workspace.zip"
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    response.call_on_close(temporary_directory.cleanup)
+    return response
+
+
 @app.route("/preview/<path:relative_path>")
 @login_required
 def preview_file(relative_path):
