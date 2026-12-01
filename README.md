@@ -25,11 +25,16 @@ FileFlow is a Flask and SQLite file organizer built around a simple idea: your f
 | Organize | Find | Stay in control |
 | --- | --- | --- |
 | Automatic file categories | Search, filters, and sorting | Private, per-user workspaces |
-| Drag-and-drop and batch upload | Recently opened and favorites | Recoverable trash and restore |
-| Duplicate detection | Image, PDF, and text previews | Safe rename and folder moves |
+| Drag-and-drop, folder drops, and batch upload | Recently opened and favorites | Recoverable trash and restore |
+| Per-user custom organization rules | Image, PDF, and text previews | Pattern-based batch rename |
+| SHA-256 duplicate review, skip, or quarantine | Image dimensions and file metadata | Undo the last organization batch |
 | Custom folders, tags, and collections | Activity history and analytics | Files are not overwritten |
 
 Supported categories include images, documents, spreadsheets, presentations, video, audio, code, archives, and other file types. Uploads are limited to **20 MB total** and **100 files per batch**. Exact duplicates are checked with SHA-256; skipping them is optional.
+
+Custom rules are private to each account and are evaluated in the order shown before built-in extension categories. Rules can match filename keywords, regular expressions, extensions, or minimum/maximum file sizes. Duplicate files can be kept for review, skipped, or quarantined in Trash, where they can be restored or permanently deleted.
+
+Batch rename accepts `{category}`, `{date}`, `{index}`, and `{original_name}` placeholders and preserves each file's extension. Undo moves only unchanged files from the latest eligible organization batch into recoverable Trash; files that have changed or moved are left untouched. Pillow is used to report image dimensions when an image format can be read.
 
 ### The flow
 
@@ -78,7 +83,7 @@ Resend also needs `FILEFLOW_SMTP_FROM` (or `FILEFLOW_EMAIL_FROM`) as its sender.
 python -m unittest discover -s tests
 ```
 
-The test suite covers authentication, password recovery, per-user file access, uploads, previews, duplicate handling, file metadata, folders, trash, and CSRF enforcement.
+The test suite covers authentication, password recovery, per-user file access, uploads, previews, custom rules, duplicate handling, image metadata, batch rename, undo, folders, trash, and CSRF enforcement.
 
 ## Deploy on Render
 
