@@ -218,6 +218,18 @@
                         <section class="card settings-card"><div class="card-heading"><div><span class="section-kicker">ORGANIZATION</span><h3>Preferences</h3></div></div><div class="setting-row"><div><strong>Skip duplicates</strong><p>Exclude exact duplicate content by default.</p></div><label class="switch"><input id="duplicateSetting" type="checkbox"><span></span></label></div><div class="setting-row"><div><strong>Grid view</strong><p>Use grid view in the file explorer.</p></div><label class="switch"><input id="viewSetting" type="checkbox" checked><span></span></label></div></section>
                         <section class="card settings-card"><div class="card-heading"><div><span class="section-kicker">DATA</span><h3>Reset preferences</h3></div></div><p class="muted">Restore all local appearance and view preferences.</p><button class="danger-button" id="resetSettingsBtn" type="button">Reset settings</button></section>
                     </div>
+                    <section class="card settings-card rules-card">
+                        <div class="card-heading"><div><span class="section-kicker">SMART ORGANIZATION</span><h3>Custom rules</h3></div><span class="limit-pill">First matching rule wins</span></div>
+                        <p class="muted">Rules are private to your workspace and run before the built-in file categories.</p>
+                        <form id="ruleForm" class="rule-form">
+                            <label>Rule name<input name="name" maxlength="60" required placeholder="Invoices"></label>
+                            <label>Match type<select id="ruleMatchType" name="match_type"><option value="keyword">Filename contains</option><option value="regex">Filename regex</option><option value="extension">Extension</option><option value="min_size">Minimum size</option><option value="max_size">Maximum size</option></select></label>
+                            <label>Match value<input id="ruleValue" name="value" maxlength="128" required placeholder="For example: invoice"></label>
+                            <label>Category<select name="category"><option>Documents</option><option>Images</option><option>Videos</option><option>Audio</option><option>Archives</option><option>Code</option><option>Spreadsheets</option><option>Presentations</option><option>Other</option></select></label>
+                            <button class="primary-button" type="submit">Add rule</button>
+                        </form>
+                        <div id="ruleList" class="rule-list"></div>
+                    </section>
                 </section>
             </div>
         </main>

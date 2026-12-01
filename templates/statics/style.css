@@ -266,3 +266,16 @@ button { -webkit-tap-highlight-color: transparent; }
   .folder-row { align-items:flex-start; flex-wrap:wrap; }
   .folder-actions { width:100%; margin-left:50px; }
 }
+.rules-card { margin-top:14px; }
+.rule-form { display:grid; grid-template-columns:1fr 1fr 1.2fr 1fr auto; align-items:end; gap:10px; margin:16px 0; }
+.rule-form label { display:grid; gap:6px; color:var(--muted); font-size:9px; }
+.rule-form input,.rule-form select { width:100%; height:40px; min-width:0; border:1px solid var(--border); border-radius:10px; outline:0; background:var(--panel-2); color:var(--text); padding:0 10px; font-size:10px; }
+.rule-form input:focus,.rule-form select:focus { border-color:rgba(124,134,255,.55); box-shadow:0 0 0 3px rgba(124,134,255,.09); }
+.rule-form .primary-button { height:40px; white-space:nowrap; }
+.rule-list { display:grid; gap:8px; }
+.rule-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; border:1px solid var(--border); border-radius:11px; background:var(--panel-2); }
+.rule-row div { min-width:0; display:grid; gap:4px; }
+.rule-row strong { overflow:hidden; font-size:10px; text-overflow:ellipsis; white-space:nowrap; }
+.rule-row small { color:var(--muted); font-size:9px; }
+@media (max-width:1100px) { .rule-form { grid-template-columns:repeat(2,minmax(0,1fr)); }.rule-form .primary-button { width:max-content; } }
+@media (max-width:580px) { .rule-form { grid-template-columns:1fr; }.rule-form .primary-button { width:100%; } }

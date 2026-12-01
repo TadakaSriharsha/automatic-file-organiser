@@ -277,6 +277,32 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(wrong.status_code, 401)
         self.assertNotIn("registered", wrong.json["error"].lower())
 
+    def test_custom_organization_rules_are_saved_and_used(self):
+        invalid = self.client.post("/api/rules", json={
+            "name": "Broken pattern",
+            "match_type": "regex",
+            "value": "[",
+            "category": "Images"
+        })
+        self.assertEqual(invalid.status_code, 400)
+
+        created = self.client.post("/api/rules", json={
+            "name": "Text files as images",
+            "match_type": "extension",
+            "value": ".txt",
+            "category": "Images"
+        })
+        self.assertEqual(created.status_code, 201)
+        rule_id = created.json["rule"]["id"]
+        self.assertEqual(self.client.get("/api/rules").json["rules"][0]["id"], rule_id)
+
+        organized = self.organize([("custom-rule.txt", b"rule matched")])
+        self.assertEqual(organized.status_code, 200)
+        self.assertEqual(organized.json["files"][0]["category"], "Images")
+
+        removed = self.client.delete(f"/api/rules/{rule_id}")
+        self.assertEqual(removed.status_code, 200)
+
     def test_signin_clears_an_expired_server_session(self):
         anonymous = app.test_client()
         with anonymous.session_transaction() as browser_session:

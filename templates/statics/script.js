@@ -21,6 +21,7 @@ let lastPreviewFile = null;
 let confirmAction = null;
 let folders = [];
 let activeFileFilter = "all";
+let customRules = [];
 
 const $ = (id) => document.getElementById(id);
 
@@ -47,7 +48,15 @@ function escapeHtml(value) {
   })[character]);
 }
 
-function categoryFor(name) {
+function categoryFor(name, size = 0) {
+  for (const rule of customRules) {
+    const value = String(rule.value || "");
+    if (rule.match_type === "keyword" && name.toLowerCase().includes(value.toLowerCase())) return rule.category;
+    if (rule.match_type === "regex" && new RegExp(value, "i").test(name)) return rule.category;
+    if (rule.match_type === "extension" && extensionOf(name) === value.toLowerCase()) return rule.category;
+    if (rule.match_type === "min_size" && size >= Number(value)) return rule.category;
+    if (rule.match_type === "max_size" && size <= Number(value)) return rule.category;
+  }
   const extension = extensionOf(name);
   for (const [category, extensions] of Object.entries(CATEGORY_RULES)) {
     if (extensions.includes(extension)) return category;
@@ -55,8 +64,8 @@ function categoryFor(name) {
   return "Other";
 }
 
-function fileIcon(name) {
-  const category = categoryFor(name);
+function fileIcon(name, size = 0) {
+  const category = categoryFor(name, size);
   return { Images:"▧", Documents:"▤", Spreadsheets:"⊞", Presentations:"▰", Videos:"▶", Audio:"♫", Archives:"▦", Code:"</>", Other:"•" }[category] || "•";
 }
 
@@ -92,6 +101,19 @@ async function loadStats() {
     if (!response.ok) throw new Error("Unable to load dashboard data");
     stats = await response.json();
     renderDashboard(stats);
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+async function loadRules() {
+  try {
+    const response = await fetch("/api/rules");
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Unable to load organization rules");
+    customRules = data.rules || [];
+    renderRules();
+    updateQueue();
   } catch (error) {
     showToast(error.message);
   }
@@ -411,6 +433,39 @@ function renderCategories() {
   });
 }
 
+function renderRules() {
+  const container = $("ruleList");
+  container.replaceChildren();
+  if (!customRules.length) {
+    container.innerHTML = '<p class="muted">No custom rules yet. Add one above; rules are checked in order before the built-in categories.</p>';
+    return;
+  }
+  customRules.forEach(rule => {
+    const row = document.createElement("div");
+    row.className = "rule-row";
+    row.innerHTML = `<div><strong>${escapeHtml(rule.name)}</strong><small>${escapeHtml(rule.match_type)}: ${escapeHtml(rule.value)} → ${escapeHtml(rule.category)}</small></div><button class="secondary-button" type="button" aria-label="Delete ${escapeHtml(rule.name)}">Remove</button>`;
+    row.querySelector("button").addEventListener("click", () => deleteRule(rule.id));
+    container.appendChild(row);
+  });
+}
+
+async function deleteRule(ruleId) {
+  try {
+    const response = await fetch(`/api/rules/${encodeURIComponent(ruleId)}`, {
+      method: "DELETE",
+      headers: { "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content || "" }
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Could not delete the rule");
+    customRules = data.rules || [];
+    renderRules();
+    updateQueue();
+    showToast(data.message);
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
 function categoryIcon(category) {
   return { Images:"▧", Documents:"▤", Spreadsheets:"⊞", Presentations:"▰", Videos:"▶", Audio:"♫", Archives:"▦", Code:"</>", Other:"•" }[category];
 }
@@ -546,7 +601,7 @@ function updateQueue() {
   queuedFiles.forEach((file,index) => {
     const row = document.createElement("div");
     row.className = "queue-file";
-    row.innerHTML = `<span class="file-mini-icon">${fileIcon(file.name)}</span><div><strong>${file.name}</strong><small>${formatBytes(file.size)} · ${categoryFor(file.name)}</small></div><button class="remove-file" type="button" aria-label="Remove ${file.name}">×</button>`;
+    row.innerHTML = `<span class="file-mini-icon">${fileIcon(file.name, file.size)}</span><div><strong>${escapeHtml(file.name)}</strong><small>${formatBytes(file.size)} · ${categoryFor(file.name, file.size)}</small></div><button class="remove-file" type="button" aria-label="Remove ${escapeHtml(file.name)}">×</button>`;
     row.querySelector("button").addEventListener("click", () => { queuedFiles.splice(index,1); updateQueue(); renderCategoryPreview(); });
     queue.appendChild(row);
   });
@@ -573,7 +628,7 @@ function renderCategoryPreview() {
   container.replaceChildren();
   if (!queuedFiles.length) { container.innerHTML = '<p class="muted">Add files to preview their categories.</p>'; return; }
   const counts = {};
-  queuedFiles.forEach(file => { const category = categoryFor(file.name); counts[category]=(counts[category]||0)+1; });
+  queuedFiles.forEach(file => { const category = categoryFor(file.name, file.size); counts[category]=(counts[category]||0)+1; });
   Object.entries(counts).sort((a,b)=>b[1]-a[1]).forEach(([category,count]) => {
     const row = document.createElement("div");
     row.className = "preview-category-row";
@@ -585,13 +640,13 @@ function renderCategoryPreview() {
 function previewOrganization() {
   if (!queuedFiles.length) return;
   const counts = {};
-  queuedFiles.forEach(file => { const category = categoryFor(file.name); counts[category]=(counts[category]||0)+1; });
+  queuedFiles.forEach(file => { const category = categoryFor(file.name, file.size); counts[category]=(counts[category]||0)+1; });
   const container = $("previewFiles");
   container.replaceChildren();
   queuedFiles.forEach(file => {
     const row = document.createElement("div");
     row.className = "preview-file";
-    row.innerHTML = `<span class="file-mini-icon">${fileIcon(file.name)}</span><div><strong>${file.name}</strong><small>${categoryFor(file.name)} · ${formatBytes(file.size)}</small></div>`;
+    row.innerHTML = `<span class="file-mini-icon">${fileIcon(file.name, file.size)}</span><div><strong>${escapeHtml(file.name)}</strong><small>${categoryFor(file.name, file.size)} · ${formatBytes(file.size)}</small></div>`;
     container.appendChild(row);
   });
   setText("previewSummary", `${queuedFiles.length} files · ${Object.keys(counts).length} categories`);
@@ -689,6 +744,39 @@ $("clearQueueBtn").addEventListener("click", () => { queuedFiles=[]; updateQueue
 $("organizeBtn").addEventListener("click", previewOrganization);
 $("cancelPreviewBtn").addEventListener("click", () => { previewReady=false; $("organizationPreview").hidden=true; });
 $("applyOrganizationBtn").addEventListener("click", applyOrganization);
+$("ruleMatchType").addEventListener("change", () => {
+  const sizeRule = ["min_size", "max_size"].includes($("ruleMatchType").value);
+  $("ruleValue").type = sizeRule ? "number" : "text";
+  $("ruleValue").min = sizeRule ? "0" : "";
+  $("ruleValue").placeholder = sizeRule ? "Bytes" : "For example: invoice";
+});
+$("ruleForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const rule = Object.fromEntries(new FormData(form));
+  try {
+    const response = await fetch("/api/rules", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content || ""
+      },
+      body: JSON.stringify(rule)
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Could not save the rule");
+    customRules = data.rules || [];
+    form.reset();
+    $("ruleValue").type = "text";
+    $("ruleValue").min = "";
+    $("ruleValue").placeholder = "For example: invoice";
+    renderRules();
+    updateQueue();
+    showToast("Organization rule saved");
+  } catch (error) {
+    showToast(error.message);
+  }
+});
 
 $("explorerSearch").addEventListener("input", renderExplorer);
 $("explorerCategory").addEventListener("change", renderExplorer);
@@ -860,4 +948,4 @@ $("skipDuplicates").checked = duplicatePreference;
 const gridPreference = localStorage.getItem("fileflow-grid-view");
 $("viewSetting").checked = gridPreference !== "false";
 
-Promise.all([loadStats(), loadFiles(), loadFolders(), loadTrash()]);
+Promise.all([loadStats(), loadFiles(), loadFolders(), loadTrash(), loadRules()]);
