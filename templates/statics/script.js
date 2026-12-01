@@ -281,11 +281,11 @@ function openConfirm(title, message, fieldType, callback) {
   $("confirmModalMessage").textContent = message;
   const field = $("confirmModalField");
   field.replaceChildren();
-  if (fieldType === "tag" || fieldType === "collection" || fieldType === "name") {
+  if (fieldType === "tag" || fieldType === "collection" || fieldType === "name" || fieldType === "pattern") {
     const input = document.createElement("input");
     input.type = "text";
-    input.placeholder = fieldType === "tag" ? "Tag name" : fieldType === "name" ? "New name" : "Collection name";
-    input.maxLength = fieldType === "tag" ? 40 : fieldType === "name" ? 200 : 50;
+    input.placeholder = fieldType === "tag" ? "Tag name" : fieldType === "name" ? "New name" : fieldType === "pattern" ? "{category}_{date}_{index}_{original_name}" : "Collection name";
+    input.maxLength = fieldType === "tag" ? 40 : fieldType === "name" ? 200 : fieldType === "pattern" ? 160 : 50;
     field.appendChild(input);
   } else if (fieldType === "folder") {
     const select = document.createElement("select");
@@ -858,33 +858,35 @@ $("clearSelectionBtn").addEventListener("click", () => { selectedFiles.clear(); 
 $("favoriteSelectedBtn").addEventListener("click", () => bulkUpdate("favorite"));
 $("unfavoriteSelectedBtn").addEventListener("click", () => bulkUpdate("unfavorite"));
 $("renameSelectedBtn").addEventListener("click", () => {
-  if (selectedFiles.size !== 1) {
-    showToast("Select exactly one file to rename");
+  if (!selectedFiles.size) {
+    showToast("Select at least one file to rename");
     return;
   }
-  const path = [...selectedFiles][0];
-  const file = organizedFiles.find(item => item.relative_path === path);
-  if (!file) return;
-  openConfirm("Rename file", `Choose a new name for "${file.filename}".`, "name", async name => {
-    if (!name) return showToast("Enter a filename");
-    try {
-      const response = await fetch("/api/files/rename", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content || ""
-        },
-        body: JSON.stringify({ path, name })
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not rename file");
-      showToast(data.message);
-      selectedFiles.clear();
-      await Promise.all([loadFiles(), loadStats()]);
-    } catch (error) {
-      showToast(error.message);
+  openConfirm(
+    "Batch rename",
+    "Use {category}, {date}, {index}, and {original_name}. The original extension is preserved.",
+    "pattern",
+    async pattern => {
+      if (!pattern) return showToast("Enter a rename pattern");
+      try {
+        const response = await fetch("/api/files/batch-rename", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content || ""
+          },
+          body: JSON.stringify({ paths: [...selectedFiles], pattern })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not rename files");
+        showToast(data.message);
+        selectedFiles.clear();
+        await Promise.all([loadFiles(), loadStats()]);
+      } catch (error) {
+        showToast(error.message);
+      }
     }
-  });
+  );
 });
 $("moveSelectedBtn").addEventListener("click", () => {
   if (!folders.length) {

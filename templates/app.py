@@ -1321,6 +1321,109 @@ def rename_file():
     })
 
 
+@app.route("/api/files/batch-rename", methods=["POST"])
+@login_required
+def batch_rename_files():
+    payload = request.get_json(silent=True) or {}
+    paths = payload.get("paths")
+    pattern = payload.get("pattern")
+    allowed_fields = {"category", "date", "index", "original_name"}
+    if (
+        not isinstance(paths, list)
+        or not paths
+        or len(paths) > MAX_FILES_PER_UPLOAD
+        or any(not isinstance(path, str) for path in paths)
+        or len(set(paths)) != len(paths)
+        or not isinstance(pattern, str)
+        or not pattern.strip()
+        or len(pattern) > 160
+    ):
+        return jsonify({"error": "Select files and enter a valid rename pattern."}), 400
+    fields = re.findall(r"\{([^{}]+)\}", pattern)
+    if (
+        any(field not in allowed_fields for field in fields)
+        or pattern.count("{") != len(fields)
+        or pattern.count("}") != len(fields)
+    ):
+        return jsonify({"error": "Use only {category}, {date}, {index}, and {original_name} placeholders."}), 400
+
+    workspace = current_workspace()
+    organized_root = workspace / "organized"
+    date_value = datetime.now(timezone.utc).strftime("%Y%m%d")
+    changes = []
+    planned_destinations = set()
+    for index, relative_path in enumerate(paths, start=1):
+        source = (organized_root / relative_path).resolve()
+        if not is_within_directory(organized_root, source) or not source.is_file():
+            return jsonify({"error": "One or more selected files could not be found."}), 404
+        category = source.parent.name if source.parent.name != "Folders" else get_category(source.name)
+        stem = source.stem
+        substitutions = {
+            "category": category,
+            "date": date_value,
+            "index": str(index),
+            "original_name": stem
+        }
+        new_stem = re.sub(
+            r"\{(category|date|index|original_name)\}",
+            lambda match: substitutions[match.group(1)],
+            pattern
+        ).strip()
+        name = f"{new_stem}{source.suffix}"
+        if (
+            not name
+            or len(name) > 200
+            or name in {".", ".."}
+            or name.endswith(".")
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _().-]*", name)
+            or name.split(".", 1)[0].upper() in {
+                "CON", "PRN", "AUX", "NUL",
+                *(f"COM{number}" for number in range(1, 10)),
+                *(f"LPT{number}" for number in range(1, 10))
+            }
+        ):
+            return jsonify({"error": "The pattern produced an invalid filename."}), 400
+        destination = source.with_name(name)
+        destination_key = str(destination).casefold()
+        if destination.exists() and destination != source:
+            return jsonify({"error": f"A file named {name} already exists in that folder."}), 409
+        if destination_key in planned_destinations:
+            return jsonify({"error": "The pattern would give multiple files the same name."}), 409
+        planned_destinations.add(destination_key)
+        if destination != source:
+            changes.append((relative_path, source, destination))
+
+    moved = []
+    try:
+        for _, source, destination in changes:
+            source.rename(destination)
+            moved.append((source, destination))
+    except OSError:
+        app.logger.exception("Could not complete the batch rename.")
+        for source, destination in reversed(moved):
+            try:
+                destination.rename(source)
+            except OSError:
+                app.logger.exception("Could not roll back a partial batch rename.")
+        return jsonify({"error": "Could not complete the batch rename."}), 500
+
+    metadata = load_metadata(workspace)
+    for old_path, source, destination in changes:
+        update_metadata_path(
+            metadata,
+            old_path,
+            destination.relative_to(organized_root).as_posix()
+        )
+    if not save_metadata(metadata, workspace):
+        for source, destination in reversed(moved):
+            try:
+                destination.rename(source)
+            except OSError:
+                app.logger.exception("Could not roll back a batch rename after metadata save failed.")
+        return jsonify({"error": "Could not save file metadata."}), 500
+    return jsonify({"message": f"Renamed {len(changes)} file{'s' if len(changes) != 1 else ''}.", "renamed": len(changes)})
+
+
 @app.route("/api/folders", methods=["GET", "POST"])
 @login_required
 def api_folders():

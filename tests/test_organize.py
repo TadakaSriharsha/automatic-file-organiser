@@ -199,6 +199,31 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(moved_to_trash.status_code, 200)
         self.assertEqual(self.client.delete("/api/folders/Semester%201").status_code, 200)
 
+    def test_batch_rename_preserves_extensions_and_rejects_collisions(self):
+        organized = self.organize([("one.txt", b"one"), ("two.txt", b"two")])
+        self.assertEqual(organized.status_code, 200)
+        paths = ["Documents/one.txt", "Documents/two.txt"]
+
+        collision = self.client.post("/api/files/batch-rename", json={
+            "paths": paths,
+            "pattern": "same"
+        })
+        self.assertEqual(collision.status_code, 409)
+        self.assertEqual(
+            {item["filename"] for item in self.client.get("/api/files").json["files"]},
+            {"one.txt", "two.txt"}
+        )
+
+        renamed = self.client.post("/api/files/batch-rename", json={
+            "paths": paths,
+            "pattern": "{category}_{date}_{index}_{original_name}"
+        })
+        self.assertEqual(renamed.status_code, 200)
+        self.assertEqual(renamed.json["renamed"], 2)
+        filenames = {item["filename"] for item in self.client.get("/api/files").json["files"]}
+        self.assertTrue(any(name.endswith("_1_one.txt") for name in filenames))
+        self.assertTrue(any(name.endswith("_2_two.txt") for name in filenames))
+
     def test_trash_restore_uses_a_safe_name_when_original_path_is_occupied(self):
         self.assertEqual(self.organize([("restore.txt", b"first version")]).status_code, 200)
         removed = self.client.post("/api/files/bulk", json={
