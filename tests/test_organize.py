@@ -224,6 +224,37 @@ class OrganizerTests(unittest.TestCase):
         self.assertTrue(any(name.endswith("_1_one.txt") for name in filenames))
         self.assertTrue(any(name.endswith("_2_two.txt") for name in filenames))
 
+    def test_undo_last_organization_moves_unchanged_files_to_recoverable_trash(self):
+        organized = self.organize([("undo-me.txt", b"recoverable")])
+        self.assertEqual(organized.status_code, 200)
+        self.assertTrue(self.client.get("/api/stats").json["history"][0]["undoable"])
+
+        undone = self.client.post("/api/organize/undo")
+        self.assertEqual(undone.status_code, 200)
+        self.assertEqual(undone.json["undone"], 1)
+        self.assertEqual(self.client.get("/api/files").json["files"], [])
+
+        trashed = self.client.get("/api/trash").json["files"]
+        self.assertEqual(len(trashed), 1)
+        restored = self.client.post(f"/api/trash/{trashed[0]['id']}")
+        self.assertEqual(restored.status_code, 200)
+        download = self.client.get("/files/download/Documents/undo-me.txt")
+        self.assertEqual(download.data, b"recoverable")
+        download.close()
+
+    def test_undo_does_not_remove_files_changed_after_organization(self):
+        organized = self.organize([("changed-after.txt", b"original")])
+        self.assertEqual(organized.status_code, 200)
+        user_id = self.client.get("/api/auth/me").json["id"]
+        target = app_module.DATA_DIR / "users" / str(user_id) / "organized" / "Documents" / "changed-after.txt"
+        target.write_bytes(b"changed")
+
+        undone = self.client.post("/api/organize/undo")
+        self.assertEqual(undone.status_code, 200)
+        self.assertEqual(undone.json["undone"], 0)
+        self.assertEqual(undone.json["skipped"], 1)
+        self.assertEqual(target.read_bytes(), b"changed")
+
     def test_trash_restore_uses_a_safe_name_when_original_path_is_occupied(self):
         self.assertEqual(self.organize([("restore.txt", b"first version")]).status_code, 200)
         removed = self.client.post("/api/files/bulk", json={

@@ -1731,6 +1731,117 @@ def api_history():
     return jsonify({"history": public_history(load_history(current_workspace()))})
 
 
+@app.route("/api/organize/undo", methods=["POST"])
+@login_required
+def undo_last_organization():
+    workspace = current_workspace()
+    history = load_history(workspace)
+    batch = next(
+        (
+            entry for entry in history
+            if isinstance(entry, dict)
+            and entry.get("status") == "success"
+            and entry.get("undoable") is True
+        ),
+        None
+    )
+    if not batch:
+        return jsonify({"error": "There is no organization batch available to undo."}), 404
+
+    undo_files = batch.get("undo_files")
+    if not isinstance(undo_files, list):
+        return jsonify({"error": "The organization batch cannot be undone safely."}), 409
+    organized_root = workspace / "organized"
+    trash_root = workspace / "trash"
+    metadata = load_metadata(workspace)
+    original_metadata = json.loads(json.dumps(metadata))
+    original_history = json.loads(json.dumps(history))
+    eligible = []
+    skipped = 0
+    for item in undo_files:
+        if not isinstance(item, dict):
+            skipped += 1
+            continue
+        relative_path = item.get("path")
+        expected_digest = item.get("sha256")
+        if not isinstance(relative_path, str) or not isinstance(expected_digest, str):
+            skipped += 1
+            continue
+        target = (organized_root / relative_path).resolve()
+        if not is_within_directory(organized_root, target) or not target.is_file():
+            skipped += 1
+            continue
+        try:
+            if sha256_file(target) != expected_digest:
+                skipped += 1
+                continue
+        except OSError:
+            app.logger.exception("Could not verify an organization batch file before undo.")
+            skipped += 1
+            continue
+        eligible.append((relative_path, target))
+
+    moved = []
+    try:
+        for relative_path, target in eligible:
+            trash_root.mkdir(parents=True, exist_ok=True)
+            trash_id = secrets.token_urlsafe(12)
+            trash_path = unique_path(trash_root, f"{trash_id}{target.suffix}")
+            target.replace(trash_path)
+            moved.append((relative_path, target, trash_path, trash_id))
+            file_metadata = metadata["files"].pop(relative_path, {})
+            for members in metadata["collections"].values():
+                if isinstance(members, list) and relative_path in members:
+                    members.remove(relative_path)
+            metadata["trash"][trash_id] = {
+                "filename": target.name,
+                "original_path": relative_path,
+                "stored_path": trash_path.relative_to(workspace).as_posix(),
+                "deleted_at": datetime.now(timezone.utc).isoformat(),
+                "file_metadata": file_metadata
+            }
+    except OSError:
+        app.logger.exception("Could not move organization batch files to trash.")
+        for _, target, trash_path, _ in reversed(moved):
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                trash_path.replace(target)
+            except OSError:
+                app.logger.exception("Could not roll back an incomplete batch undo.")
+        return jsonify({"error": "Could not undo the organization batch."}), 500
+
+    batch["undoable"] = False
+    batch["undone"] = True
+    batch["undone_files"] = len(moved)
+    batch["undo_skipped"] = skipped
+    if not save_metadata(metadata, workspace):
+        if not save_metadata(original_metadata, workspace):
+            app.logger.error("Could not restore file metadata after an undo save failure.")
+        for _, target, trash_path, _ in reversed(moved):
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                trash_path.replace(target)
+            except OSError:
+                app.logger.exception("Could not roll back an undo after metadata save failed.")
+        return jsonify({"error": "Could not save file metadata while undoing the batch."}), 500
+    if not save_history(history, workspace):
+        if not save_metadata(original_metadata, workspace):
+            app.logger.error("Could not restore file metadata after an undo history save failure.")
+        for _, target, trash_path, _ in reversed(moved):
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                trash_path.replace(target)
+            except OSError:
+                app.logger.exception("Could not roll back an undo after history save failed.")
+        save_history(original_history, workspace)
+        return jsonify({"error": "Could not save organization history while undoing the batch."}), 500
+    return jsonify({
+        "message": f"Moved {len(moved)} file{'s' if len(moved) != 1 else ''} to Trash.",
+        "undone": len(moved),
+        "skipped": skipped
+    })
+
+
 @app.route("/files/download/<path:relative_path>")
 @login_required
 def download_library_file(relative_path):
@@ -1815,6 +1926,15 @@ def organize_files():
     organized_folder = workspace / "organized"
     results = []
     seen_content = set()
+    existing_hashes = set()
+    if organized_folder.is_dir():
+        for existing_path in organized_folder.rglob("*"):
+            if existing_path.is_file() and is_within_directory(organized_folder, existing_path):
+                try:
+                    existing_hashes.add(sha256_file(existing_path))
+                except OSError:
+                    app.logger.exception("Could not hash an existing workspace file.")
+    undo_files = []
     token = secrets.token_urlsafe(32)
     download_path = DOWNLOAD_FOLDER / f"{token}.zip"
 
@@ -1831,24 +1951,41 @@ def organize_files():
 
             content = file.read()
             digest = hashlib.sha256(content).digest()
-            duplicate = digest in seen_content
+            duplicate = digest in seen_content or digest.hex() in existing_hashes
             seen_content.add(digest)
 
             category = category_for_upload(filename, len(content), organization_rules)
-            destination = unique_path(organized_root / category, filename)
-            if not (skip_duplicates and duplicate):
+            if skip_duplicates and duplicate:
+                results.append({
+                    "filename": filename,
+                    "category": category,
+                    "size": len(content),
+                    "duplicate": True,
+                    "path": None
+                })
+                continue
+
+            persistent_destination = unique_path(organized_folder / category, filename)
+            persistent_upload = unique_path(upload_folder, filename)
+            destination = organized_root / category / persistent_destination.name
+            if not destination.exists():
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_bytes(content)
-                persistent_upload = unique_path(upload_folder, filename)
-                persistent_upload.write_bytes(content)
-                persistent_destination = unique_path(organized_folder / category, filename)
-                persistent_destination.parent.mkdir(parents=True, exist_ok=True)
-                persistent_destination.write_bytes(content)
+            persistent_upload.write_bytes(content)
+            persistent_destination.parent.mkdir(parents=True, exist_ok=True)
+            persistent_destination.write_bytes(content)
+            relative_path = persistent_destination.relative_to(organized_folder).as_posix()
+            undo_files.append({
+                "path": relative_path,
+                "upload_path": persistent_upload.name,
+                "sha256": digest.hex()
+            })
             results.append({
-                "filename": destination.name,
+                "filename": persistent_destination.name,
                 "category": category,
                 "size": len(content),
-                "duplicate": duplicate
+                "duplicate": duplicate,
+                "path": relative_path
             })
 
         if not results:
@@ -1862,8 +1999,8 @@ def organize_files():
         os.replace(temporary_archive, download_path)
 
     duplicate_count = sum(file["duplicate"] for file in results)
-    included_count = len(results) - duplicate_count if skip_duplicates else len(results)
-    included_results = [file for file in results if not (skip_duplicates and file["duplicate"])]
+    included_results = [file for file in results if file["path"]]
+    included_count = len(included_results)
     categories_created = sorted({file["category"] for file in included_results})
     history = load_history(workspace)
     history.insert(0, {
@@ -1874,15 +2011,19 @@ def organize_files():
         "files_organized": included_count,
         "duplicates": duplicate_count,
         "categories_created": categories_created,
-        "filenames": [file["filename"] for file in included_results]
+        "filenames": [file["filename"] for file in included_results],
+        "undo_files": undo_files,
+        "undoable": bool(undo_files),
+        "undone": False
     })
-    save_history(history, workspace)
+    history_saved = save_history(history, workspace)
     return jsonify({
         "message": "Files organized successfully!",
         "total": len(results),
         "included": included_count,
         "duplicates": duplicate_count,
         "skip_duplicates": skip_duplicates,
+        "history_saved": history_saved,
         "files": results,
         "download_url": url_for("download_organized_files", token=token)
     })

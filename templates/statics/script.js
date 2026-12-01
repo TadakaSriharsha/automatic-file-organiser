@@ -478,12 +478,37 @@ function renderHistory() {
   container.replaceChildren();
   const history = stats?.history || [];
   if (!history.length) { container.innerHTML = '<p class="muted">No organization sessions recorded.</p>'; return; }
+  const undoBatchId = history.find(run => run.undoable)?.id;
   history.forEach(run => {
     const row = document.createElement("article");
     row.className = "history-row";
-    row.innerHTML = `<span class="history-status">✓</span><div><strong>${run.files_organized} files organized</strong><p>${run.filenames?.join(", ") || run.categories_created?.join(", ") || "Organization completed"}</p></div><time>${new Date(run.date).toLocaleString()}</time>`;
+    const description = run.filenames?.length
+      ? run.filenames.map(escapeHtml).join(", ")
+      : (run.categories_created || []).map(escapeHtml).join(", ") || "Organization completed";
+    const undoButton = run.id === undoBatchId
+      ? '<button class="secondary-button undo-batch" type="button">Undo batch</button>'
+      : "";
+    const status = run.undone ? "↶" : "✓";
+    row.innerHTML = `<span class="history-status">${status}</span><div><strong>${run.undone ? "Batch undone" : `${run.files_organized} files organized`}</strong><p>${description}</p></div><div class="history-actions"><time>${new Date(run.date).toLocaleString()}</time>${undoButton}</div>`;
+    row.querySelector(".undo-batch")?.addEventListener("click", undoOrganizationBatch);
     container.appendChild(row);
   });
+}
+
+async function undoOrganizationBatch() {
+  try {
+    const response = await fetch("/api/organize/undo", {
+      method: "POST",
+      headers: { "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content || "" }
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Could not undo the batch");
+    showToast(data.skipped ? `${data.message} ${data.skipped} changed or missing file(s) were left untouched.` : data.message);
+    await Promise.all([loadFiles(), loadStats(), loadTrash()]);
+    renderHistory();
+  } catch (error) {
+    showToast(error.message);
+  }
 }
 
 function renderFolders() {
@@ -715,7 +740,10 @@ async function applyOrganization() {
       $("progressFill").style.width = "100%";
       $("progressPercent").textContent = "100%";
       $("progressText").textContent = "Organization complete";
-      showToast(data.message || "Files organized successfully");
+      const duplicateSummary = data.duplicates
+        ? ` ${data.duplicates} exact duplicate${data.duplicates === 1 ? "" : "s"} found; ${data.included} file${data.included === 1 ? "" : "s"} saved.`
+        : "";
+      showToast((data.message || "Files organized successfully") + duplicateSummary);
       queuedFiles = [];
       updateQueue();
       $("organizationPreview").hidden = true;
