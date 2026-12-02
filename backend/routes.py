@@ -1836,6 +1836,7 @@ def preview_file(relative_path):
         response = send_file(target, mimetype="application/pdf", as_attachment=False)
         response.headers["Content-Disposition"] = f'inline; filename="{secure_filename(target.name)}"'
         response.headers["Cache-Control"] = "private, no-store"
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"
         return response
     if extension in {".txt", ".md", ".csv", ".json", ".xml", ".html", ".css", ".js", ".log"}:
         if target.stat().st_size > 2 * 1024 * 1024:

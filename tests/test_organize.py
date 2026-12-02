@@ -183,6 +183,7 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(preview.status_code, 200)
         self.assertEqual(preview.mimetype, "application/pdf")
         self.assertIn("inline", preview.headers["Content-Disposition"])
+        self.assertEqual(preview.headers["X-Frame-Options"], "SAMEORIGIN")
         preview.close()
 
         download = self.client.get("/files/download/Documents/phase1-preview.pdf")
