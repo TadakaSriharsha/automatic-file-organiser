@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0b1020">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>Duplicate review — FileFlow</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="duplicate-page">
+        <header class="duplicate-header">
+            <a class="brand duplicate-brand" href="{{ url_for('dashboard') }}">
+                <span class="brand-mark" aria-hidden="true">F</span>
+                <span class="brand-name">File<span>Flow</span></span>
+            </a>
+            <a class="secondary-button" href="{{ url_for('dashboard') }}">← Dashboard</a>
+        </header>
+        <section class="welcome-card duplicate-welcome">
+            <div>
+                <span class="eyebrow">LIBRARY CLEANUP</span>
+                <h1>Duplicate review</h1>
+                <p>Identical content is matched with SHA-256. Keep one copy in each group and move selected extras to recoverable Trash.</p>
+            </div>
+            <div class="duplicate-total"><strong>{{ duplicate_count }}</strong><span>extra copies</span></div>
+        </section>
+        {% if message %}
+        <p class="duplicate-notice{% if error %} is-error{% endif %}" role="status">{{ message }}</p>
+        {% endif %}
+        {% if groups %}
+        <form method="post" class="duplicate-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            {% for group in groups %}
+            <section class="card duplicate-group">
+                <header class="card-heading">
+                    <div><span class="section-kicker">IDENTICAL CONTENT · {{ group.files|length }} FILES</span><h2>{{ group.size_label }}</h2></div>
+                    <span class="limit-pill">{{ group.files|length - 1 }} extra</span>
+                </header>
+                <div class="duplicate-files">
+                    {% for file in group.files %}
+                    <article class="duplicate-file{% if loop.first %} is-keeper{% endif %}">
+                        <span class="duplicate-file-icon" aria-hidden="true">{{ "✓" if loop.first else "≋" }}</span>
+                        <div class="duplicate-file-info">
+                            <strong>{{ file.filename }}</strong>
+                            <small>{{ file.category }} · {{ file.size_label }} · {{ file.relative_path }}</small>
+                        </div>
+                        {% if loop.first %}
+                        <span class="keep-badge">Keep copy</span>
+                        {% else %}
+                        <label class="duplicate-select"><input type="checkbox" name="paths" value="{{ file.relative_path }}"><span>Move to Trash</span></label>
+                        {% endif %}
+                    </article>
+                    {% endfor %}
+                </div>
+            </section>
+            {% endfor %}
+            <footer class="duplicate-actions card">
+                <label class="duplicate-confirm"><input type="checkbox" name="confirm" required><span>I reviewed the selection. Move selected copies to recoverable Trash; do not permanently delete them.</span></label>
+                <button class="primary-button" type="submit">Move selected to Trash</button>
+            </footer>
+        </form>
+        {% else %}
+        <section class="card duplicate-empty">
+            <span class="empty-orb" aria-hidden="true">✓</span>
+            <h2>No identical files found</h2>
+            <p>Your organized library currently has no duplicate content to review.</p>
+            <a class="primary-button" href="{{ url_for('dashboard') }}">Back to workspace</a>
+        </section>
+        {% endif %}
+    </main>
+</body>
+</html>

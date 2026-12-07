@@ -1327,6 +1327,32 @@ def api_files():
     })
 
 
+@app.route("/api/files/export.csv")
+@login_required
+def export_file_inventory():
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["filename", "category", "extension", "size_bytes", "modified_utc", "location"])
+    for item in build_library():
+        filename = item["filename"]
+        if filename.startswith(("=", "+", "-", "@", "\t", "\r")):
+            filename = "'" + filename
+        location = item["relative_path"]
+        if location.startswith(("=", "+", "-", "@", "\t", "\r")):
+            location = "'" + location
+        writer.writerow([
+            filename,
+            item["category"],
+            item["extension"],
+            item["size"],
+            item["modified"],
+            location
+        ])
+    response = Response(output.getvalue(), mimetype="text/csv; charset=utf-8")
+    response.headers["Content-Disposition"] = 'attachment; filename="fillo-file-inventory.csv"'
+    return response
+
+
 @app.route("/api/files/rename", methods=["POST"])
 @login_required
 def rename_file():

@@ -30,6 +30,7 @@
                 <button class="nav-item" type="button" data-page="favorites"><span class="nav-icon">★</span><span class="nav-label">Favorites</span></button>
                 <button class="nav-item" type="button" data-page="folders"><span class="nav-icon">▱</span><span class="nav-label">My folders</span></button>
                 <button class="nav-item" type="button" data-page="trash"><span class="nav-icon">⌫</span><span class="nav-label">Trash</span></button>
+                <a class="nav-standalone" href="{{ url_for('duplicate_review') }}"><span class="nav-icon">⧉</span><span class="nav-label">Duplicate review</span></a>
                 <button class="nav-item" type="button" data-page="organize"><span class="nav-icon">↯</span><span class="nav-label">Organize Files</span></button>
                 <button class="nav-item" type="button" data-page="categories"><span class="nav-icon">◫</span><span class="nav-label">Categories</span></button>
                 <button class="nav-item" type="button" data-page="history"><span class="nav-icon">◷</span><span class="nav-label">Activity History</span></button>
@@ -76,11 +77,12 @@
                         </div>
                     </div>
 
-                    <div class="stat-grid">
+                    <div class="stat-grid dashboard-stat-grid">
                         <article class="stat-card"><span class="stat-icon blue">▣</span><div><small>Total files</small><strong id="statTotal">0</strong></div><span class="stat-trend">Live</span></article>
                         <article class="stat-card"><span class="stat-icon violet">★</span><div><small>Favorites</small><strong id="statOrganized">0</strong></div></article>
                         <article class="stat-card"><span class="stat-icon cyan">◉</span><div><small>Storage used</small><strong id="statStorage">0 B</strong></div></article>
                         <article class="stat-card"><span class="stat-icon amber">▱</span><div><small>Folders</small><strong id="statCategories">0</strong></div></article>
+                        <a class="stat-card duplicate-stat" href="{{ url_for('duplicate_review') }}"><span class="stat-icon violet">⧉</span><div><small>Duplicate files</small><strong>{{ duplicate_count }}</strong></div><span class="stat-trend">Review</span></a>
                     </div>
 
                     <div class="dashboard-grid">
@@ -148,6 +150,7 @@
                         <select id="explorerDate" aria-label="Filter date"><option value="all">All dates</option><option value="today">Today</option><option value="week">Past 7 days</option><option value="month">Past 30 days</option></select>
                         <select id="explorerSort" aria-label="Sort files"><option value="date-desc">Newest</option><option value="name">Name</option><option value="size-desc">Largest</option><option value="size-asc">Smallest</option></select>
                         <div class="view-toggle" aria-label="View options"><button id="gridViewBtn" class="active" type="button" title="Grid view">▦</button><button id="listViewBtn" type="button" title="List view">☷</button></div>
+                        <a class="secondary-button inventory-export" href="{{ url_for('export_file_inventory') }}">Export CSV</a>
                     </div>
                     <div class="bulk-bar card" id="bulkBar" hidden>
                         <label class="bulk-check"><input id="selectAllFiles" type="checkbox"> <span id="selectedCount">0 selected</span></label>
