@@ -680,7 +680,7 @@ def duplicate_review():
                         skipped += 1
                         continue
                     trash_id = secrets.token_urlsafe(12)
-                    trashed_path = trash_root / f"{trash_id}{target.suffix}"
+                    trashed_path = unique_path(trash_root, f"{trash_id}{target.suffix}")
                     try:
                         target.replace(trashed_path)
                     except OSError:
@@ -710,7 +710,7 @@ def duplicate_review():
                     message = "Could not save the Trash record; the file changes were rolled back where possible."
                     error, status = True, 500
                 elif moved:
-                    message = f"Moved {len(moved)} duplicate copy{'ies' if len(moved) != 1 else ''} to recoverable Trash."
+                    message = f"Moved {len(moved)} duplicate {'copy' if len(moved) == 1 else 'copies'} to recoverable Trash."
                     if skipped:
                         message += f" {skipped} file(s) could not be moved."
                 else:
