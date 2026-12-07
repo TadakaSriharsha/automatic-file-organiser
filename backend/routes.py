@@ -1,4 +1,6 @@
 import hashlib
+import csv
+import io
 import json
 import os
 import re
@@ -155,7 +157,7 @@ def validate_csrf_and_origin():
         allowed.add(host_origin.rstrip("/"))
         if origin.rstrip("/") not in allowed:
             return jsonify({"error": "Cross-origin request blocked."}), 403
-    csrf_header = request.headers.get("X-CSRF-Token")
+    csrf_header = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token")
     csrf_token = session.get("csrf_token")
     if session.get("session_id") and (
         not csrf_header
@@ -532,6 +534,7 @@ def build_stats():
         category_sizes[category] = category_sizes.get(category, 0) + file["size"]
         extension = Path(file["filename"]).suffix.lower() or "none"
         extension_counts[extension] = extension_counts.get(extension, 0) + 1
+    duplicate_groups = find_duplicate_groups(organized)
 
     folders_root = workspace / "organized" / "Folders"
     folder_count = sum(1 for path in folders_root.iterdir() if path.is_dir()) if folders_root.is_dir() else 0
@@ -544,6 +547,8 @@ def build_stats():
         "categories": len(category_counts),
         "folders": folder_count,
         "favorites": sum(1 for item in metadata["files"].values() if item.get("favorite") is True),
+        "duplicate_files": sum(len(group["files"]) - 1 for group in duplicate_groups),
+        "duplicate_groups": len(duplicate_groups),
         "category_counts": category_counts,
         "category_sizes": category_sizes,
         "extension_counts": dict(sorted(extension_counts.items(), key=lambda item: item[1], reverse=True)[:8]),
@@ -551,6 +556,41 @@ def build_stats():
         "recent_organized": organized[:8],
         "history": public_history(load_history(workspace)[:20])
     }
+
+
+def find_duplicate_groups(files=None):
+    workspace = current_workspace()
+    organized_folder = workspace / "organized" if workspace else ORGANIZED_FOLDER
+    size_buckets = {}
+    for item in files if files is not None else build_library():
+        size_buckets.setdefault(item["size"], []).append(item)
+
+    groups = []
+    for size, same_size in size_buckets.items():
+        if len(same_size) < 2:
+            continue
+        hash_buckets = {}
+        for item in same_size:
+            target = (organized_folder / item["relative_path"]).resolve()
+            if not is_within_directory(organized_folder, target) or not target.is_file():
+                continue
+            try:
+                digest = sha256_file(target)
+            except OSError:
+                app.logger.exception("Could not hash a workspace file for duplicate review.")
+                continue
+            hash_buckets.setdefault(digest, []).append(item)
+        for digest, matches in hash_buckets.items():
+            if len(matches) < 2:
+                continue
+            matches.sort(key=lambda item: item["relative_path"].casefold())
+            groups.append({
+                "digest": digest,
+                "size": size,
+                "size_label": format_size(size),
+                "files": matches
+            })
+    return sorted(groups, key=lambda group: group["files"][0]["filename"].casefold())
 
 
 @app.route("/health")
@@ -595,7 +635,98 @@ def dashboard():
         "name": user["full_name"],
         "email": user["email"],
         "created_at": user["created_at"]
-    })
+    }, duplicate_count=sum(len(group["files"]) - 1 for group in find_duplicate_groups()))
+
+
+@app.route("/duplicates", methods=["GET", "POST"])
+@login_required
+def duplicate_review():
+    user = current_user()
+    message = ""
+    error = False
+    status = 200
+    if request.method == "POST":
+        selected = list(dict.fromkeys(request.form.getlist("paths")))
+        if request.form.get("confirm") != "on":
+            message = "Confirm that you want to move the selected copies to recoverable Trash."
+            error, status = True, 400
+        elif not selected:
+            message = "Select at least one duplicate copy to move to Trash."
+            error, status = True, 400
+        elif len(selected) > 500:
+            message = "Select no more than 500 files at a time."
+            error, status = True, 400
+        else:
+            workspace = current_workspace()
+            organized_root = workspace / "organized"
+            trash_root = workspace / "trash"
+            groups = find_duplicate_groups()
+            removable_paths = {
+                item["relative_path"]
+                for group in groups
+                for item in group["files"][1:]
+            }
+            if any(path not in removable_paths for path in selected):
+                message = "The duplicate list changed. Refresh the page and review the current matches."
+                error, status = True, 409
+            else:
+                metadata = load_metadata(workspace)
+                moved = []
+                skipped = 0
+                trash_root.mkdir(parents=True, exist_ok=True)
+                for relative_path in selected:
+                    target = (organized_root / relative_path).resolve()
+                    if not is_within_directory(organized_root, target) or not target.is_file():
+                        skipped += 1
+                        continue
+                    trash_id = secrets.token_urlsafe(12)
+                    trashed_path = trash_root / f"{trash_id}{target.suffix}"
+                    try:
+                        target.replace(trashed_path)
+                    except OSError:
+                        app.logger.exception("Could not move a duplicate file to recoverable Trash.")
+                        skipped += 1
+                        continue
+                    item_metadata = metadata["files"].pop(relative_path, {})
+                    for members in metadata["collections"].values():
+                        if isinstance(members, list) and relative_path in members:
+                            members.remove(relative_path)
+                    metadata["trash"][trash_id] = {
+                        "filename": target.name,
+                        "original_path": relative_path,
+                        "stored_path": trashed_path.relative_to(workspace).as_posix(),
+                        "deleted_at": datetime.now(timezone.utc).isoformat(),
+                        "file_metadata": item_metadata
+                    }
+                    moved.append((target, trashed_path))
+
+                if moved and not save_metadata(metadata, workspace):
+                    for original_path, current_path in reversed(moved):
+                        try:
+                            original_path.parent.mkdir(parents=True, exist_ok=True)
+                            current_path.replace(original_path)
+                        except OSError:
+                            app.logger.exception("Could not roll back duplicate review after metadata save failed.")
+                    message = "Could not save the Trash record; the file changes were rolled back where possible."
+                    error, status = True, 500
+                elif moved:
+                    message = f"Moved {len(moved)} duplicate copy{'ies' if len(moved) != 1 else ''} to recoverable Trash."
+                    if skipped:
+                        message += f" {skipped} file(s) could not be moved."
+                else:
+                    message = "No selected duplicate files could be moved."
+                    error, status = True, 500
+
+    groups = find_duplicate_groups()
+    return render_template(
+        "duplicates.html",
+        user={"name": user["full_name"]},
+        groups=groups,
+        duplicate_count=sum(len(group["files"]) - 1 for group in groups),
+        message=message,
+        error=error,
+        csrf_token=session.get("csrf_token", "")
+    ), status
 
 
 @app.route("/signin", methods=["GET", "POST"])
