@@ -26,7 +26,7 @@
                 <h1>Duplicate review</h1>
                 <p>Identical content is matched with SHA-256. Keep one copy in each group and move selected extras to recoverable Trash.</p>
             </div>
-            <div class="duplicate-total"><strong>{{ duplicate_count }}</strong><span>extra copies</span></div>
+            <div class="duplicate-total"><strong>{{ duplicate_count }}</strong><span>{{ "extra copy" if duplicate_count == 1 else "extra copies" }}</span></div>
         </section>
         {% if message %}
         <p class="duplicate-notice{% if error %} is-error{% endif %}" role="status">{{ message }}</p>

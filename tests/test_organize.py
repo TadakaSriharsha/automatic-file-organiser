@@ -144,7 +144,7 @@ class OrganizerTests(unittest.TestCase):
         page = self.client.get("/duplicates")
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"Duplicate review", page.data)
-        self.assertIn(b"1 extra copies", page.data)
+        self.assertIn(b"extra copy</span>", page.data)
 
         rejected = self.client.post("/duplicates", data={
             "paths": "Documents/notes.txt"
