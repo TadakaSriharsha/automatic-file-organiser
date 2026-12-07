@@ -28,11 +28,12 @@ FileFlow is a Flask and SQLite file organizer built around a simple idea: your f
 | Drag-and-drop, folder drops, and batch upload | Recently opened and favorites | Recoverable trash and restore |
 | Per-user custom organization rules | Image, PDF, and text previews | Pattern-based batch rename |
 | SHA-256 duplicate review, skip, or quarantine | Image dimensions and file metadata | Undo the last organization batch |
-| Custom folders, tags, and collections | Collapsible directory tree and ZIP bundle | Activity history and analytics |
+| Recoverable duplicate cleanup | Exportable CSV file inventory | Custom folders, tags, and collections |
+|  | Collapsible directory tree and ZIP bundle | Activity history and analytics |
 
 Supported categories include images, documents, spreadsheets, presentations, video, audio, code, archives, and other file types. Uploads are limited to **20 MB total** and **100 files per batch**. Exact duplicates are checked with SHA-256; skipping them is optional.
 
-Custom rules are private to each account and are evaluated in the order shown before built-in extension categories. Rules can match filename keywords, regular expressions, extensions, or minimum/maximum file sizes. Duplicate files can be kept for review, skipped, or quarantined in Trash, where they can be restored or permanently deleted.
+Custom rules are private to each account and are evaluated in the order shown before built-in extension categories. Rules can match filename keywords, regular expressions, extensions, or minimum/maximum file sizes. Duplicate files can be kept for review, skipped, or quarantined in Trash, where they can be restored or permanently deleted. The duplicate review compares SHA-256 hashes, retains one copy per group, and moves only explicitly selected extra copies into recoverable Trash after confirmation. The file explorer can export the current library inventory as CSV.
 
 Batch rename accepts `{category}`, `{date}`, `{index}`, and `{original_name}` placeholders and preserves each file's extension. Undo moves only unchanged files from the latest eligible organization batch into recoverable Trash; files that have changed or moved are left untouched. Pillow is used to report image dimensions when an image format can be read.
 
