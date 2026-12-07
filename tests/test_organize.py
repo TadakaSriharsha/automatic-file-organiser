@@ -140,6 +140,11 @@ class OrganizerTests(unittest.TestCase):
             ("copy.txt", b"identical")
         ])
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.get("/api/stats").json["duplicate_files"], 1)
+        dashboard = self.client.get("/dashboard")
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertIn(b"Duplicate files", dashboard.data)
+        self.assertIn(b"<strong>1</strong>", dashboard.data)
 
         page = self.client.get("/duplicates")
         self.assertEqual(page.status_code, 200)
