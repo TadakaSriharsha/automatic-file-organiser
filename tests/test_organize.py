@@ -1,7 +1,8 @@
 import unittest
+import csv
 import zipfile
 import tempfile
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -132,6 +133,58 @@ class OrganizerTests(unittest.TestCase):
             "Documents/notes.txt": b"same bytes",
             "Documents/copy.txt": b"same bytes"
         })
+
+    def test_duplicate_review_moves_only_selected_extra_copy_to_recoverable_trash(self):
+        response = self.organize([
+            ("notes.txt", b"identical"),
+            ("copy.txt", b"identical")
+        ])
+        self.assertEqual(response.status_code, 200)
+
+        page = self.client.get("/duplicates")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"Duplicate review", page.data)
+        self.assertIn(b"1 extra copies", page.data)
+
+        rejected = self.client.post("/duplicates", data={
+            "paths": "Documents/notes.txt"
+        })
+        self.assertEqual(rejected.status_code, 400)
+        self.assertEqual(len(self.client.get("/api/files").json["files"]), 2)
+
+        moved = self.client.post("/duplicates", data={
+            "paths": "Documents/notes.txt",
+            "confirm": "on"
+        })
+        self.assertEqual(moved.status_code, 200)
+        self.assertIn(b"Moved 1 duplicate copy to recoverable Trash.", moved.data)
+        self.assertEqual(
+            self.client.get("/api/stats").json["duplicate_files"],
+            0
+        )
+        trash = self.client.get("/api/trash").json["files"]
+        self.assertEqual(len(trash), 1)
+        self.assertEqual(trash[0]["original_path"], "Documents/notes.txt")
+
+        restored = self.client.post(f"/api/trash/{trash[0]['id']}")
+        self.assertEqual(restored.status_code, 200)
+        self.assertEqual(len(self.client.get("/api/files").json["files"]), 2)
+
+    def test_inventory_csv_is_authenticated_and_escapes_spreadsheet_formulas(self):
+        self.assertEqual(self.organize([("-formula.txt", b"data")]).status_code, 200)
+
+        response = self.client.get("/api/files/export.csv")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("text/csv", response.mimetype)
+        rows = list(csv.reader(StringIO(response.get_data(as_text=True))))
+        self.assertEqual(rows[0], [
+            "filename", "category", "extension", "size_bytes", "modified_utc", "location"
+        ])
+        self.assertEqual(rows[1][0], "'-formula.txt")
+        self.assertEqual(rows[1][1:4], ["Documents", ".txt", "4"])
+
+        self.client.post("/api/auth/logout", json={})
+        self.assertEqual(self.client.get("/api/files/export.csv").status_code, 401)
 
     def test_existing_workspace_duplicates_can_be_skipped(self):
         first = self.organize([("original.txt", b"same content")])
