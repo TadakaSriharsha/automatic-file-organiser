@@ -224,7 +224,7 @@ body::after { border-color:rgba(255,157,79,.08); }
   border-radius:50%;
   background:radial-gradient(ellipse,rgba(255,110,37,.22),rgba(255,129,54,.07) 39%,transparent 72%);
   filter:blur(20px);
-  transform:translate(calc(-50% + var(--scene-x,0px)*.25),calc(-50% + var(--scene-y,0px)*.25));
+  transform:translate(calc(-50% + var(--scene-x,0px)),calc(-50% + var(--scene-y,0px)));
   animation:glow-breathe 6s ease-in-out infinite;
 }
 .orbital-sphere {
@@ -242,7 +242,7 @@ body::after { border-color:rgba(255,157,79,.08); }
     radial-gradient(circle at 31% 24%,rgba(255,244,218,.95) 0,rgba(255,188,112,.95) 5%,transparent 17%),
     radial-gradient(circle at 35% 29%,#ffb25d 0,#ff832f 24%,#d94c1e 54%,#702714 78%,#170e0a 100%);
   box-shadow:0 0 18px rgba(255,162,83,.8),0 0 55px rgba(255,102,35,.55),0 0 130px rgba(255,83,24,.24),inset -22px -24px 44px rgba(24,9,4,.72),inset 8px 8px 20px rgba(255,229,193,.42);
-  transform:translate(calc(-50% + var(--scene-x,0px)*.6),calc(-50% + var(--scene-y,0px)*.6)) translateZ(38px);
+  transform:translate(calc(-50% + var(--scene-x,0px)),calc(-50% + var(--scene-y,0px))) translateZ(38px);
   animation:sphere-drift 7s ease-in-out infinite;
 }
 .orbital-sphere::before,.orbital-sphere::after { position:absolute; inset:12%; border:1px solid rgba(255,224,190,.34); border-radius:50%; content:""; transform:rotate(-26deg) scaleX(.46); }
