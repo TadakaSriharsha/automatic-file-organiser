@@ -314,8 +314,8 @@ body::after { border-color:rgba(255,157,79,.08); }
 .landing-page a:focus-visible,.landing-page summary:focus-visible { outline-color:#ff9b58; }
 
 @keyframes sphere-drift { 0%,100% { margin-top:0; } 50% { margin-top:-8px; } }
-@keyframes ring-turn { from { rotate:0deg; } to { rotate:360deg; } }
-@keyframes ring-turn-reverse { from { rotate:360deg; } to { rotate:0deg; } }
+@keyframes ring-turn { from { transform:translate(-50%,-50%) rotate(-24deg) rotateX(63deg); } to { transform:translate(-50%,-50%) rotate(336deg) rotateX(63deg); } }
+@keyframes ring-turn-reverse { from { transform:translate(-50%,-50%) rotate(31deg) rotateX(67deg); } to { transform:translate(-50%,-50%) rotate(-329deg) rotateX(67deg); } }
 @keyframes orbit-drift { 0%,100% { translate:0 0; rotate:-1deg; } 50% { translate:0 -10px; rotate:1deg; } }
 @media (min-width:901px) { .landing-hero { min-height:calc(100svh - 82px); padding-top:50px; padding-bottom:60px; } }
 @media (max-width:900px) {
