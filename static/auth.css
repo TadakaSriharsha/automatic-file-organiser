@@ -225,7 +225,7 @@ body::after { border-color:rgba(255,157,79,.08); }
   background:radial-gradient(ellipse,rgba(255,110,37,.22),rgba(255,129,54,.07) 39%,transparent 72%);
   filter:blur(20px);
   transform:translate(calc(-50% + var(--scene-x,0px)),calc(-50% + var(--scene-y,0px)));
-  animation:glow-breathe 6s ease-in-out infinite;
+  animation:aura-breathe 6s ease-in-out infinite;
 }
 .orbital-sphere {
   position:absolute;
@@ -314,6 +314,10 @@ body::after { border-color:rgba(255,157,79,.08); }
 .landing-page a:focus-visible,.landing-page summary:focus-visible { outline-color:#ff9b58; }
 
 @keyframes sphere-drift { 0%,100% { margin-top:0; } 50% { margin-top:-8px; } }
+@keyframes aura-breathe {
+  0%,100% { opacity:.62; transform:translate(calc(-50% + var(--scene-x,0px)),calc(-50% + var(--scene-y,0px))) scale(.96); }
+  50% { opacity:1; transform:translate(calc(-50% + var(--scene-x,0px)),calc(-50% + var(--scene-y,0px))) scale(1.06); }
+}
 @keyframes ring-turn { from { transform:translate(-50%,-50%) rotate(-24deg) rotateX(63deg); } to { transform:translate(-50%,-50%) rotate(336deg) rotateX(63deg); } }
 @keyframes ring-turn-reverse { from { transform:translate(-50%,-50%) rotate(31deg) rotateX(67deg); } to { transform:translate(-50%,-50%) rotate(-329deg) rotateX(67deg); } }
 @keyframes orbit-drift { 0%,100% { translate:0 0; rotate:-1deg; } 50% { translate:0 -10px; rotate:1deg; } }
