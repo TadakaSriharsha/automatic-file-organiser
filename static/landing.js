@@ -24,6 +24,7 @@
 
   const hero = document.querySelector(".hero-visual");
   const preview = document.querySelector(".workspace-preview");
+  const scene = document.querySelector(".orbital-stage");
 
   if (hero && preview) {
     hero.addEventListener("pointermove", (event) => {
@@ -33,11 +34,15 @@
 
       preview.style.setProperty("--workspace-tilt-x", `${(0.5 - vertical) * 4}deg`);
       preview.style.setProperty("--workspace-tilt-y", `${(horizontal - 0.5) * 5}deg`);
+      scene?.style.setProperty("--scene-x", `${(horizontal - 0.5) * 34}px`);
+      scene?.style.setProperty("--scene-y", `${(vertical - 0.5) * 28}px`);
     });
 
     hero.addEventListener("pointerleave", () => {
       preview.style.removeProperty("--workspace-tilt-x");
       preview.style.removeProperty("--workspace-tilt-y");
+      scene?.style.removeProperty("--scene-x");
+      scene?.style.removeProperty("--scene-y");
     });
   }
 
