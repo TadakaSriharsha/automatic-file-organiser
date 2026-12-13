@@ -334,6 +334,7 @@ body::after { border-color:rgba(255,157,79,.08); }
   .hero-copy h1 { font-size:clamp(38px,11vw,57px); letter-spacing:-2.6px; }
   .hero-visual { min-height:500px; }
   .orbital-stage { height:365px; }
+  .orbital-aura { width:min(390px,85vw); height:min(330px,75vw); }
   .orbital-sphere { width:132px; }
   .orbital-sphere span { font-size:32px; }
   .orbital-ring--outer { width:290px; height:130px; }
