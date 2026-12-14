@@ -419,7 +419,9 @@ body::before { box-shadow:inset 0 0 90px rgba(59,130,246,.04),0 0 90px rgba(56,1
 .hero-badge { border-color:rgba(104,165,255,.22); background:rgba(59,130,246,.09); color:#a9d8ff; }
 .hero-badge span,.orbit-stat--flow i { background:#59d6bd; box-shadow:0 0 12px rgba(85,217,174,.65); }
 .hero-copy h1 span,.section-intro h2 span,.privacy-section h2 span { background:linear-gradient(115deg,#dce8ff 4%,#80d9ff 52%,#829aff 90%); background-clip:text; -webkit-background-clip:text; }
+.hero-copy>p,.hero-proof { color:#9aaac5; }
 .proof-check { color:#64d9bd; }
+.hero-secondary { color:#b8c9e5; }
 .hero-secondary:hover { color:#b9e8ff; }
 .visual-glow { background:rgba(59,130,246,.22); }
 .orbital-aura { background:radial-gradient(ellipse,rgba(59,130,246,.25),rgba(56,189,248,.08) 39%,transparent 72%); }
