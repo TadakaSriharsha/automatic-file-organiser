@@ -354,3 +354,34 @@ body::after { border-color:rgba(255,157,79,.08); }
 @media (prefers-reduced-motion:reduce) {
   .orbital-sphere,.orbital-ring,.orbital-aura,.orbit-file,.orbit-stat--flow i { animation:none!important; }
 }
+
+.auth-shell { perspective:1500px; perspective-origin:50% 44%; }
+.auth-card {
+  transform-style:preserve-3d;
+  box-shadow:0 34px 100px rgba(0,0,0,.48),0 12px 30px rgba(0,0,0,.2),inset 0 1px rgba(255,255,255,.045);
+  transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s,border-color .3s;
+}
+.auth-card:hover {
+  transform:rotateX(.7deg) translateY(-3px) translateZ(8px);
+  border-color:rgba(255,157,79,.24);
+  box-shadow:0 42px 110px rgba(0,0,0,.52),0 16px 36px rgba(0,0,0,.24),inset 0 1px rgba(255,255,255,.06);
+}
+.auth-card h1,.auth-card .brand-row,.auth-card .field,.auth-card .auth-button { transform:translateZ(4px); }
+.auth-button,.site-cta { transform-style:preserve-3d; }
+.auth-button:hover,.site-cta:hover { transform:translateY(-3px) translateZ(5px); }
+.feature-card,.step-card,.audience-grid article,.privacy-section,.final-cta,.faq-list details {
+  transform-style:preserve-3d;
+  transition:transform .28s cubic-bezier(.2,.8,.2,1),border-color .25s,box-shadow .25s;
+}
+.step-card:hover,.audience-grid article:hover,.privacy-section:hover,.final-cta:hover,.faq-list details:hover {
+  transform:perspective(1100px) translateY(-4px) rotateX(.6deg) translateZ(5px);
+  box-shadow:0 22px 48px rgba(0,0,0,.3),inset 0 1px rgba(255,255,255,.04);
+}
+.feature-card { box-shadow:0 14px 32px rgba(0,0,0,.2),inset 0 1px rgba(255,255,255,.035); }
+.site-header .brand-mark,.site-footer .brand-mark { box-shadow:0 14px 30px rgba(211,82,27,.28),inset 0 2px rgba(255,255,255,.3); }
+@media (hover:none) {
+  .auth-card:hover,.auth-button:hover,.site-cta:hover,.step-card:hover,.audience-grid article:hover,.privacy-section:hover,.final-cta:hover,.faq-list details:hover { transform:none; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .auth-card,.auth-button,.site-cta,.feature-card,.step-card,.audience-grid article,.privacy-section,.final-cta,.faq-list details { transition:none; }
+}

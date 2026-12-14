@@ -451,3 +451,40 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible { 
   .sidebar { background:rgba(15,13,11,.99); }
   .topbar { background:color-mix(in srgb,var(--bg) 88%,transparent); }
 }
+
+.page-container { perspective:1600px; perspective-origin:50% 0; }
+.card,.stat-card,.file-tile,.category-card,.duplicate-file,.rule-row,.sidebar-status,.welcome-card,.drop-zone {
+  transform-style:preserve-3d;
+  transition:transform .24s cubic-bezier(.2,.8,.2,1),border-color .24s,box-shadow .24s;
+}
+.card,.welcome-card {
+  box-shadow:var(--shadow-soft),inset 0 1px rgba(255,255,255,.035);
+}
+.card:hover {
+  transform:perspective(1200px) translateY(-3px) rotateX(.45deg);
+  box-shadow:0 20px 46px rgba(0,0,0,.3),inset 0 1px rgba(255,255,255,.045);
+}
+.stat-card:hover,.file-tile:hover,.category-card:hover {
+  transform:perspective(900px) translateY(-5px) rotateX(1deg) translateZ(5px);
+}
+.duplicate-file:hover,.rule-row:hover,.sidebar-status:hover,.drop-zone:hover {
+  transform:perspective(1000px) translateY(-2px) rotateX(.5deg) translateZ(3px);
+}
+.upload-button,.primary-button,.secondary-button,.danger-button,.icon-button,.profile-avatar,.view-toggle button {
+  transform-style:preserve-3d;
+  transition:transform .2s cubic-bezier(.2,.8,.2,1),box-shadow .2s,border-color .2s,background .2s;
+}
+.upload-button:hover,.primary-button:hover,.secondary-button:hover,.danger-button:hover,.icon-button:hover,.profile-avatar:hover {
+  transform:translateY(-2px) translateZ(4px);
+}
+.brand-mark,.stat-icon,.nav-icon,.drop-icon,.category-card-icon,.file-mini-icon {
+  box-shadow:inset 0 1px rgba(255,255,255,.12),0 8px 18px rgba(0,0,0,.16);
+}
+@media (hover:none) {
+  .card:hover,.stat-card:hover,.file-tile:hover,.category-card:hover,.duplicate-file:hover,.rule-row:hover,.sidebar-status:hover,.drop-zone:hover,
+  .upload-button:hover,.primary-button:hover,.secondary-button:hover,.danger-button:hover,.icon-button:hover,.profile-avatar:hover { transform:none; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .card,.stat-card,.file-tile,.category-card,.duplicate-file,.rule-row,.sidebar-status,.welcome-card,.drop-zone,
+  .upload-button,.primary-button,.secondary-button,.danger-button,.icon-button,.profile-avatar,.view-toggle button { transition:none; }
+}
