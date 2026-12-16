@@ -585,12 +585,31 @@ def build_stats():
 
     folders_root = workspace / "organized" / "Folders"
     folder_count = sum(1 for path in folders_root.iterdir() if path.is_dir()) if folders_root.is_dir() else 0
+    def directory_size(directory):
+        total = 0
+        if directory.is_dir():
+            for path in directory.rglob("*"):
+                if path.is_file() and is_within_directory(directory, path):
+                    try:
+                        total += path.stat().st_size
+                    except OSError:
+                        app.logger.warning("Could not read storage size for %s.", path)
+        return total
+
+    version_storage_used = directory_size(workspace / "versions")
+    storage_used = (
+        sum(file["size"] for file in organized)
+        + sum(item["size"] for item in uploaded)
+        + directory_size(workspace / "trash")
+        + version_storage_used
+    )
     return {
         "total_files": len(organized),
         "uploaded_files": len(uploaded),
         "organized_files": len(organized),
-        "storage_used": sum(file["size"] for file in organized),
-        "storage_used_label": format_size(sum(file["size"] for file in organized)),
+        "storage_used": storage_used,
+        "storage_used_label": format_size(storage_used),
+        "version_storage_used": version_storage_used,
         "categories": len(category_counts),
         "folders": folder_count,
         "favorites": sum(1 for item in metadata["files"].values() if item.get("favorite") is True),
@@ -1401,7 +1420,9 @@ def api_shares():
             for share in shares
         ]})
 
-    payload = request.get_json(silent=True) or {}
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Invalid sharing request."}), 400
     relative_path = payload.get("path")
     expires_in_days = payload.get("expires_in_days")
     password = payload.get("password", "")
