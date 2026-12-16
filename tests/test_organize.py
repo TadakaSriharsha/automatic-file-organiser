@@ -344,6 +344,37 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(download.data, b"share me")
         download.close()
 
+    def test_share_creation_and_revocation_are_scoped_to_the_owner(self):
+        self.assertEqual(self.organize([("owner-only.txt", b"owner data")]).status_code, 200)
+        created = self.client.post("/api/shares", json={
+            "path": "Documents/owner-only.txt",
+            "expires_in_days": 7
+        })
+        self.assertEqual(created.status_code, 201)
+
+        other_user = app.test_client()
+        signup = other_user.post("/api/auth/signup", json={
+            "full_name": "Other User",
+            "email": "other-share@example.com",
+            "password": "SecurePass456",
+            "confirm_password": "SecurePass456",
+            "terms": True
+        })
+        self.assertEqual(signup.status_code, 200)
+        other_user.environ_base["HTTP_X_CSRF_TOKEN"] = signup.json["csrf_token"]
+        rejected_share = other_user.post("/api/shares", json={
+            "path": "Documents/owner-only.txt",
+            "expires_in_days": 7
+        })
+        self.assertEqual(rejected_share.status_code, 404)
+        rejected_revoke = other_user.delete(f"/api/shares/{created.json['id']}")
+        self.assertEqual(rejected_revoke.status_code, 404)
+
+        download = app.test_client().get(urlparse(created.json["url"]).path)
+        self.assertEqual(download.status_code, 200)
+        self.assertEqual(download.data, b"owner data")
+        download.close()
+
     def test_file_versions_preserve_current_content_and_restore_previous_version(self):
         self.assertEqual(self.organize([("versioned.txt", b"original upload")]).status_code, 200)
         versioned = self.client.post("/api/files/versions", data={
@@ -352,6 +383,7 @@ class OrganizerTests(unittest.TestCase):
         }, content_type="multipart/form-data")
         self.assertEqual(versioned.status_code, 201)
         self.assertEqual(versioned.json["versions"][0]["size"], len(b"original upload"))
+        self.assertEqual(self.client.get("/api/stats").json["storage_used"], 44)
 
         current = self.client.get("/files/download/Documents/versioned.txt")
         self.assertEqual(current.data, b"second version")
