@@ -719,6 +719,7 @@ def duplicate_review():
             else:
                 metadata = load_metadata(workspace)
                 moved = []
+                share_revocations = []
                 skipped = 0
                 trash_root.mkdir(parents=True, exist_ok=True)
                 for relative_path in selected:
@@ -746,7 +747,7 @@ def duplicate_review():
                         "file_metadata": item_metadata
                     }
                     moved.append((target, trashed_path))
-                    revoke_file_shares(user["id"], relative_path)
+                    share_revocations.append(relative_path)
 
                 if moved and not save_metadata(metadata, workspace):
                     for original_path, current_path in reversed(moved):
@@ -758,6 +759,8 @@ def duplicate_review():
                     message = "Could not save the Trash record; the file changes were rolled back where possible."
                     error, status = True, 500
                 elif moved:
+                    for relative_path in share_revocations:
+                        revoke_file_shares(user["id"], relative_path)
                     message = f"Moved {len(moved)} duplicate {'copy' if len(moved) == 1 else 'copies'} to recoverable Trash."
                     if skipped:
                         message += f" {skipped} file(s) could not be moved."
@@ -1664,6 +1667,7 @@ def export_file_inventory():
 @app.route("/api/files/rename", methods=["POST"])
 @login_required
 def rename_file():
+    user = current_user()
     payload = request.get_json(silent=True) or {}
     relative_path = payload.get("path")
     name = payload.get("name")
@@ -1724,6 +1728,7 @@ def rename_file():
 @app.route("/api/files/batch-rename", methods=["POST"])
 @login_required
 def batch_rename_files():
+    user = current_user()
     payload = request.get_json(silent=True) or {}
     paths = payload.get("paths")
     pattern = payload.get("pattern")
@@ -1823,7 +1828,7 @@ def batch_rename_files():
         return jsonify({"error": "Could not save file metadata."}), 500
     for old_path, source, destination in changes:
         update_share_file_path(
-            user_id=current_user()["id"],
+            user_id=user["id"],
             old_path=old_path,
             new_path=destination.relative_to(organized_root).as_posix()
         )
@@ -1868,6 +1873,7 @@ def api_folders():
 @app.route("/api/folders/<path:folder_name>", methods=["PATCH", "DELETE"])
 @login_required
 def manage_folder(folder_name):
+    user = current_user()
     old_name = valid_folder_name(folder_name)
     if not old_name:
         return jsonify({"error": "Invalid folder name."}), 400
@@ -1916,6 +1922,7 @@ def manage_folder(folder_name):
         except OSError:
             app.logger.exception("Could not roll back a folder rename after metadata save failed.")
         return jsonify({"error": "Could not save folder metadata."}), 500
+    update_share_file_prefix(user["id"], old_prefix, new_prefix)
     return jsonify({"message": "Folder renamed.", "name": new_name})
 
 
@@ -2000,6 +2007,7 @@ def manage_trashed_file(trash_id):
 @app.route("/api/files/bulk", methods=["POST"])
 @login_required
 def bulk_update_files():
+    user = current_user()
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
         return jsonify({"error": "Invalid request."}), 400
@@ -2025,6 +2033,8 @@ def bulk_update_files():
             return jsonify({"error": "Destination folder not found."}), 404
     updated = 0
     physical_changes = []
+    share_moves = []
+    share_revocations = []
     for relative_path in paths:
         if not isinstance(relative_path, str):
             continue
@@ -2039,6 +2049,10 @@ def bulk_update_files():
                 app.logger.exception("Could not move a workspace file.")
                 continue
             physical_changes.append((target, destination))
+            share_moves.append((
+                relative_path,
+                destination.relative_to(organized_folder).as_posix()
+            ))
             update_metadata_path(
                 metadata,
                 relative_path,
@@ -2057,6 +2071,7 @@ def bulk_update_files():
                 app.logger.exception("Could not move a workspace file to trash.")
                 continue
             physical_changes.append((target, trashed_path))
+            share_revocations.append(relative_path)
             item_metadata = file_metadata.pop(relative_path, {})
             for members in metadata["collections"].values():
                 if isinstance(members, list) and relative_path in members:
@@ -2107,6 +2122,10 @@ def bulk_update_files():
             except OSError:
                 app.logger.exception("Could not roll back a file operation after metadata save failed.")
         return jsonify({"error": "Could not save file metadata."}), 500
+    for old_path, new_path in share_moves:
+        update_share_file_path(user["id"], old_path, new_path)
+    for relative_path in share_revocations:
+        revoke_file_shares(user["id"], relative_path)
     return jsonify({"message": f"Updated {updated} file{'s' if updated != 1 else ''}.", "updated": updated})
 
 
@@ -2119,6 +2138,7 @@ def api_history():
 @app.route("/api/organize/undo", methods=["POST"])
 @login_required
 def undo_last_organization():
+    user = current_user()
     workspace = current_workspace()
     history = load_history(workspace)
     batch = next(
@@ -2220,6 +2240,8 @@ def undo_last_organization():
                 app.logger.exception("Could not roll back an undo after history save failed.")
         save_history(original_history, workspace)
         return jsonify({"error": "Could not save organization history while undoing the batch."}), 500
+    for relative_path, _, _, _ in moved:
+        revoke_file_shares(user["id"], relative_path)
     return jsonify({
         "message": f"Moved {len(moved)} file{'s' if len(moved) != 1 else ''} to Trash.",
         "undone": len(moved),
@@ -2240,6 +2262,61 @@ def download_library_file(relative_path):
         download_name=target.name,
         mimetype="application/octet-stream"
     )
+
+
+@app.route("/share/<token>", methods=["GET", "POST"])
+def public_share(token):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        return render_template("share.html", unavailable=True), 404
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with get_db() as connection:
+        share = connection.execute(
+            "SELECT user_id, file_path, password_hash, expires_at "
+            "FROM file_shares WHERE token_hash = ? AND revoked_at IS NULL",
+            (token_hash,)
+        ).fetchone()
+    if not share or share["expires_at"] <= int(time.time()):
+        return render_template("share.html", unavailable=True), 404
+
+    workspace = user_workspace(share["user_id"])
+    organized_root = workspace / "organized"
+    target = (organized_root / share["file_path"]).resolve()
+    if not is_within_directory(organized_root, target) or not target.is_file():
+        return render_template("share.html", unavailable=True), 404
+
+    if share["password_hash"]:
+        if request.method == "GET":
+            return render_template("share.html", token=token, filename=target.name, unavailable=False)
+        if auth_rate_limited(f"share-password:{request.remote_addr}", limit=20, window_seconds=900):
+            return render_template(
+                "share.html",
+                token=token,
+                filename=target.name,
+                unavailable=False,
+                error="Too many attempts. Please try again later."
+            ), 429
+        password = request.form.get("password", "")
+        if not check_password_hash(share["password_hash"], password):
+            return render_template(
+                "share.html",
+                token=token,
+                filename=target.name,
+                unavailable=False,
+                error="That password did not match."
+            ), 401
+    elif request.method != "GET":
+        return render_template("share.html", unavailable=True), 404
+
+    response = send_file(
+        target,
+        as_attachment=True,
+        download_name=target.name,
+        mimetype="application/octet-stream"
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return response
 
 
 @app.route("/api/files/archive")
