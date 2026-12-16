@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import smtplib
+import shutil
 import sqlite3
 import tempfile
 import time
@@ -136,6 +137,21 @@ def init_database():
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
             );
             CREATE INDEX IF NOT EXISTS idx_email_verify_hash ON email_verification_tokens(token_hash);
+            CREATE TABLE IF NOT EXISTS file_shares (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                file_path TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                password_hash TEXT,
+                expires_at INTEGER NOT NULL,
+                revoked_at TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_file_shares_user_active
+                ON file_shares(user_id, revoked_at, expires_at);
+            CREATE INDEX IF NOT EXISTS idx_file_shares_token
+                ON file_shares(token_hash);
         """)
 
 
@@ -291,6 +307,36 @@ def current_workspace():
     if not user:
         return None
     return user_workspace(user["id"])
+
+
+def update_share_file_path(user_id, old_path, new_path):
+    with get_db() as connection:
+        connection.execute(
+            "UPDATE file_shares SET file_path = ? WHERE user_id = ? AND file_path = ? AND revoked_at IS NULL",
+            (new_path, user_id, old_path)
+        )
+
+
+def update_share_file_prefix(user_id, old_prefix, new_prefix):
+    with get_db() as connection:
+        rows = connection.execute(
+            "SELECT id, file_path FROM file_shares WHERE user_id = ? AND revoked_at IS NULL",
+            (user_id,)
+        ).fetchall()
+        for row in rows:
+            if row["file_path"].startswith(old_prefix):
+                connection.execute(
+                    "UPDATE file_shares SET file_path = ? WHERE id = ?",
+                    (new_prefix + row["file_path"][len(old_prefix):], row["id"])
+                )
+
+
+def revoke_file_shares(user_id, relative_path):
+    with get_db() as connection:
+        connection.execute(
+            "UPDATE file_shares SET revoked_at = ? WHERE user_id = ? AND file_path = ? AND revoked_at IS NULL",
+            (datetime.now(timezone.utc).isoformat(), user_id, relative_path)
+        )
 
 
 def load_organization_rules(workspace):
