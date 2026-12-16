@@ -402,6 +402,27 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(current.data, b"original upload")
         current.close()
 
+    def test_permanent_file_deletion_removes_its_version_snapshots(self):
+        self.assertEqual(self.organize([("delete-version.txt", b"first")]).status_code, 200)
+        versioned = self.client.post("/api/files/versions", data={
+            "path": "Documents/delete-version.txt",
+            "file": (BytesIO(b"second"), "delete-version.txt")
+        }, content_type="multipart/form-data")
+        self.assertEqual(versioned.status_code, 201)
+        user_id = self.client.get("/api/auth/me").json["id"]
+        versions_root = app_module.DATA_DIR / "users" / str(user_id) / "versions"
+        self.assertEqual(len(list(versions_root.glob("*.bin"))), 1)
+
+        trashed = self.client.post("/api/files/bulk", json={
+            "paths": ["Documents/delete-version.txt"],
+            "action": "trash"
+        })
+        self.assertEqual(trashed.status_code, 200)
+        trash_id = self.client.get("/api/trash").json["files"][0]["id"]
+        deleted = self.client.delete(f"/api/trash/{trash_id}")
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(list(versions_root.glob("*.bin")), [])
+
     def test_custom_folders_move_rename_and_delete_files_without_overwriting(self):
         organized = self.organize([("folder-item.txt", b"folder data")])
         self.assertEqual(organized.status_code, 200)

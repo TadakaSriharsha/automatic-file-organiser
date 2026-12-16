@@ -339,6 +339,27 @@ def revoke_file_shares(user_id, relative_path):
         )
 
 
+def remove_version_snapshots(workspace, file_metadata):
+    versions = file_metadata.get("versions", []) if isinstance(file_metadata, dict) else []
+    versions_root = workspace / "versions"
+    cleanup_succeeded = True
+    for version in versions if isinstance(versions, list) else []:
+        stored_path = version.get("stored_path") if isinstance(version, dict) else None
+        if not isinstance(stored_path, str):
+            continue
+        target = (workspace / stored_path).resolve()
+        if not is_within_directory(versions_root, target):
+            app.logger.warning("Skipping a file version outside the version store.")
+            cleanup_succeeded = False
+            continue
+        try:
+            target.unlink(missing_ok=True)
+        except OSError:
+            app.logger.exception("Could not remove a file version snapshot.")
+            cleanup_succeeded = False
+    return cleanup_succeeded
+
+
 def load_organization_rules(workspace):
     rules_path = workspace / "organization_rules.json"
     if not rules_path.exists():
@@ -2029,6 +2050,7 @@ def manage_trashed_file(trash_id):
         return jsonify({"error": "File not found in trash."}), 404
 
     if request.method == "DELETE":
+        trashed_file_metadata = item.get("file_metadata", {})
         try:
             target.unlink()
         except OSError:
@@ -2037,6 +2059,8 @@ def manage_trashed_file(trash_id):
         del metadata["trash"][trash_id]
         if not save_metadata(metadata, workspace):
             return jsonify({"error": "File was deleted, but its trash record could not be updated."}), 500
+        if not remove_version_snapshots(workspace, trashed_file_metadata):
+            return jsonify({"error": "File was deleted, but some version snapshots could not be removed."}), 500
         return jsonify({"message": "File permanently deleted."})
 
     original_path = item.get("original_path", "")
