@@ -22,6 +22,9 @@ let confirmAction = null;
 let folders = [];
 let activeFileFilter = "all";
 let customRules = [];
+let sharedFiles = [];
+let shareTarget = null;
+let versionTarget = null;
 
 const $ = (id) => document.getElementById(id);
 
@@ -87,7 +90,7 @@ function navigate(page) {
   const activePanel = activeFileFilter === "all" ? page : "explorer";
   document.querySelectorAll(".nav-item").forEach(item => item.classList.toggle("active", item.dataset.page === page));
   document.querySelectorAll("[data-page-panel]").forEach(panel => panel.classList.toggle("active", panel.dataset.pagePanel === activePanel));
-  const labels = { dashboard:"Dashboard", explorer:"File Explorer", recent:"Recently opened", favorites:"Favorites", folders:"My folders", trash:"Trash", organize:"Organize Files", categories:"Categories", history:"Activity History", analytics:"Analytics", settings:"Settings" };
+  const labels = { dashboard:"Dashboard", explorer:"File Explorer", recent:"Recently opened", favorites:"Favorites", shared:"Shared files", folders:"My folders", trash:"Trash", organize:"Organize Files", categories:"Categories", history:"Activity History", analytics:"Analytics", settings:"Settings" };
   $("pageTitle").textContent = labels[page] || "Dashboard";
   document.body.dataset.page = page;
   $("sidebar").classList.remove("open");
@@ -98,6 +101,7 @@ function navigate(page) {
   if (page === "analytics") renderAnalytics();
   if (page === "folders") loadFolders();
   if (page === "trash") loadTrash();
+  if (page === "shared") loadShares();
 }
 
 async function loadStats() {
@@ -170,6 +174,49 @@ async function loadTrash() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Unable to load trash");
     renderTrash(data.files || []);
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+async function loadShares() {
+  try {
+    const response = await fetch("/api/shares");
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Unable to load shared files");
+    sharedFiles = data.shares || [];
+    renderShares();
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+function renderShares() {
+  const container = $("sharedList");
+  container.replaceChildren();
+  if (!sharedFiles.length) {
+    container.innerHTML = '<div class="empty-state"><div><strong>No active share links</strong><p>Create a link from a file preview to share it securely.</p></div></div>';
+    return;
+  }
+  sharedFiles.forEach(share => {
+    const row = document.createElement("article");
+    row.className = "folder-row";
+    row.innerHTML = `<span class="folder-row-icon">↗</span><div><strong>${escapeHtml(share.filename)}</strong><small>${escapeHtml(share.path)} · expires ${escapeHtml(new Date(share.expires_at).toLocaleString())}</small></div><div class="folder-actions"><button class="danger-button revoke-share" type="button">Revoke link</button></div>`;
+    row.querySelector(".revoke-share").addEventListener("click", () => revokeShare(share.id));
+    container.appendChild(row);
+  });
+}
+
+async function revokeShare(shareId) {
+  try {
+    const response = await fetch(`/api/shares/${encodeURIComponent(shareId)}`, {
+      method: "DELETE",
+      headers: { "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content || "" }
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Could not revoke share link");
+    showToast(data.message);
+    await loadShares();
   } catch (error) {
     showToast(error.message);
   }
@@ -355,6 +402,81 @@ async function openFilePreview(file) {
     }
   } else {
     body.innerHTML = '<div class="preview-empty"><strong>No inline preview for this file type</strong><p class="muted">Use Open / download to view or save the original file.</p></div>';
+  }
+}
+
+function openShareDialog(file = lastPreviewFile) {
+  if (!file) return;
+  shareTarget = file;
+  $("shareTargetName").textContent = file.filename;
+  $("shareForm").reset();
+  $("shareExpiry").value = "7";
+  $("shareResult").hidden = true;
+  $("shareModal").hidden = false;
+  $("sharePassword").focus();
+}
+
+async function loadVersionHistory() {
+  if (!versionTarget) return;
+  const query = new URLSearchParams({ path: versionTarget.relative_path });
+  try {
+    const response = await fetch(`/api/files/versions?${query}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Unable to load version history");
+    renderVersionHistory(data.versions || []);
+  } catch (error) {
+    $("versionList").textContent = error.message;
+  }
+}
+
+function renderVersionHistory(versions) {
+  const container = $("versionList");
+  container.replaceChildren();
+  if (!versions.length) {
+    container.innerHTML = '<p class="muted">No previous versions. Upload a new version to start this file’s history.</p>';
+    return;
+  }
+  versions.forEach(version => {
+    const row = document.createElement("article");
+    row.className = "version-row";
+    row.innerHTML = `<div><strong>${escapeHtml(new Date(version.created_at).toLocaleString())}</strong><small>${escapeHtml(version.size_label)}</small></div><button class="secondary-button restore-version" type="button">Restore</button>`;
+    row.querySelector(".restore-version").addEventListener("click", () => restoreVersion(version.id));
+    container.appendChild(row);
+  });
+}
+
+async function openVersionHistory(file = lastPreviewFile) {
+  if (!file) return;
+  versionTarget = file;
+  $("versionTargetName").textContent = file.filename;
+  $("versionModal").hidden = false;
+  $("versionList").textContent = "Loading version history…";
+  $("versionFile").value = "";
+  await loadVersionHistory();
+}
+
+async function restoreVersion(versionId) {
+  if (!versionTarget || !window.confirm(`Restore an earlier version of "${versionTarget.filename}"? The current file will be kept in the history.`)) return;
+  try {
+    const response = await fetch("/api/files/versions/restore", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content || ""
+      },
+      body: JSON.stringify({ path: versionTarget.relative_path, version_id: versionId })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Could not restore this version");
+    showToast(data.message);
+    await Promise.all([loadVersionHistory(), loadFiles(), loadStats()]);
+    const refreshed = organizedFiles.find(file => file.relative_path === versionTarget.relative_path);
+    if (refreshed) {
+      versionTarget = refreshed;
+      lastPreviewFile = refreshed;
+    }
+  } catch (error) {
+    showToast(error.message);
   }
 }
 
@@ -1073,6 +1195,87 @@ $("previewFavoriteBtn").addEventListener("click", () => {
   selectedFiles = new Set([lastPreviewFile.relative_path]);
   bulkUpdate(lastPreviewFile.favorite ? "unfavorite" : "favorite").then(() => { $("filePreviewModal").hidden = true; });
 });
+$("previewShareBtn").addEventListener("click", () => openShareDialog());
+$("previewVersionsBtn").addEventListener("click", () => openVersionHistory());
+$("closeShareModal").addEventListener("click", () => { $("shareModal").hidden = true; shareTarget = null; });
+$("shareModal").addEventListener("click", event => {
+  if (event.target === $("shareModal")) $("closeShareModal").click();
+});
+$("shareForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!shareTarget) return;
+  const button = $("createShareBtn");
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/shares", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content || ""
+      },
+      body: JSON.stringify({
+        path: shareTarget.relative_path,
+        expires_in_days: Number($("shareExpiry").value),
+        password: $("sharePassword").value
+      })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Could not create a share link");
+    $("shareUrl").value = data.url;
+    $("shareResult").hidden = false;
+    $("sharePassword").value = "";
+    showToast("Secure share link created. Copy it now; it is only shown once.");
+    await loadShares();
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+$("copyShareBtn").addEventListener("click", async () => {
+  const url = $("shareUrl").value;
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast("Share link copied.");
+  } catch {
+    $("shareUrl").select();
+    showToast("Copy the selected link.");
+  }
+});
+$("closeVersionModal").addEventListener("click", () => { $("versionModal").hidden = true; versionTarget = null; });
+$("versionModal").addEventListener("click", event => {
+  if (event.target === $("versionModal")) $("closeVersionModal").click();
+});
+$("versionUploadForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!versionTarget || !$("versionFile").files.length) return;
+  const form = new FormData();
+  form.append("path", versionTarget.relative_path);
+  form.append("file", $("versionFile").files[0]);
+  const button = $("uploadVersionBtn");
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/files/versions", {
+      method: "POST",
+      headers: { "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content || "" },
+      body: form
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Could not save this file version");
+    $("versionFile").value = "";
+    showToast(data.message);
+    await Promise.all([loadVersionHistory(), loadFiles(), loadStats()]);
+    const refreshed = organizedFiles.find(file => file.relative_path === versionTarget.relative_path);
+    if (refreshed) {
+      versionTarget = refreshed;
+      lastPreviewFile = refreshed;
+    }
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
 $("folderCreateForm").addEventListener("submit", async event => {
   event.preventDefault();
   const input = $("newFolderName");
@@ -1098,6 +1301,8 @@ window.addEventListener("keydown", event => {
   if (event.key === "Escape") {
     if (!$("filePreviewModal").hidden) $("closePreviewModal").click();
     if (!$("confirmModal").hidden) $("confirmCancelBtn").click();
+    if (!$("shareModal").hidden) $("closeShareModal").click();
+    if (!$("versionModal").hidden) $("closeVersionModal").click();
   }
 });
 

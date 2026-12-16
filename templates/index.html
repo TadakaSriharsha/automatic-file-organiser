@@ -28,6 +28,7 @@
                 <button class="nav-item" type="button" data-page="explorer"><span class="nav-icon">▦</span><span class="nav-label">File Explorer</span></button>
                 <button class="nav-item" type="button" data-page="recent"><span class="nav-icon">◷</span><span class="nav-label">Recently opened</span></button>
                 <button class="nav-item" type="button" data-page="favorites"><span class="nav-icon">★</span><span class="nav-label">Favorites</span></button>
+                <button class="nav-item" type="button" data-page="shared"><span class="nav-icon">↗</span><span class="nav-label">Shared files</span></button>
                 <button class="nav-item" type="button" data-page="folders"><span class="nav-icon">▱</span><span class="nav-label">My folders</span></button>
                 <button class="nav-item" type="button" data-page="trash"><span class="nav-icon">⌫</span><span class="nav-label">Trash</span></button>
                 <a class="nav-standalone" href="{{ url_for('duplicate_review') }}"><span class="nav-icon">⧉</span><span class="nav-label">Duplicate review</span></a>
@@ -192,6 +193,14 @@
                     </section>
                 </section>
 
+                <section class="page" data-page-panel="shared">
+                    <section class="card folders-card">
+                        <div class="card-heading"><div><span class="section-kicker">CONTROLLED ACCESS</span><h3>Shared files</h3></div></div>
+                        <p class="muted">Review active links and revoke access at any time. Links expire automatically.</p>
+                        <div id="sharedList" class="trash-list"></div>
+                    </section>
+                </section>
+
                 <section class="page" data-page-panel="categories">
                     <div class="card categories-card">
                         <div class="card-heading"><div><span class="section-kicker">LIBRARY</span><h3>File categories</h3></div></div>
@@ -252,9 +261,50 @@
             <div class="preview-modal-meta" id="previewModalMeta"></div>
             <div class="preview-modal-body" id="previewModalBody"></div>
             <footer class="preview-modal-footer">
+                <button class="secondary-button" id="previewShareBtn" type="button">↗ Share</button>
+                <button class="secondary-button" id="previewVersionsBtn" type="button">↻ Versions</button>
                 <button class="secondary-button" id="previewFavoriteBtn" type="button">☆ Favorite</button>
                 <a class="primary-button" id="previewDownloadBtn" href="#" target="_blank" rel="noopener">Open / download</a>
             </footer>
+        </section>
+    </div>
+    <div class="modal-backdrop" id="shareModal" hidden>
+        <section class="confirm-modal share-modal card" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle">
+            <header class="preview-modal-header">
+                <div><span class="section-kicker">SECURE LINK</span><h3 id="shareModalTitle">Share file</h3></div>
+                <button class="modal-close" id="closeShareModal" type="button" aria-label="Close sharing dialog">×</button>
+            </header>
+            <p id="shareTargetName"></p>
+            <form id="shareForm">
+                <label for="shareExpiry">Link expires after</label>
+                <select id="shareExpiry" name="expires_in_days">
+                    <option value="1">1 day</option>
+                    <option value="7" selected>7 days</option>
+                    <option value="30">30 days</option>
+                </select>
+                <label for="sharePassword">Password (optional; at least 8 characters)</label>
+                <input id="sharePassword" name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password">
+                <button class="primary-button" id="createShareBtn" type="submit">Create secure link</button>
+            </form>
+            <div class="share-result" id="shareResult" hidden>
+                <label for="shareUrl">Copy this link now; it is only shown once</label>
+                <div><input id="shareUrl" type="url" readonly><button class="secondary-button" id="copyShareBtn" type="button">Copy</button></div>
+            </div>
+        </section>
+    </div>
+    <div class="modal-backdrop" id="versionModal" hidden>
+        <section class="confirm-modal version-modal card" role="dialog" aria-modal="true" aria-labelledby="versionModalTitle">
+            <header class="preview-modal-header">
+                <div><span class="section-kicker">FILE HISTORY</span><h3 id="versionModalTitle">Version history</h3></div>
+                <button class="modal-close" id="closeVersionModal" type="button" aria-label="Close version history">×</button>
+            </header>
+            <p id="versionTargetName"></p>
+            <div id="versionList" class="version-list"></div>
+            <form id="versionUploadForm">
+                <label for="versionFile">Upload a new version (maximum 20 MB)</label>
+                <input id="versionFile" name="file" type="file" required>
+                <button class="primary-button" id="uploadVersionBtn" type="submit">Save as new version</button>
+            </form>
         </section>
     </div>
     <div class="modal-backdrop" id="confirmModal" hidden>
