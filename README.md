@@ -30,6 +30,7 @@ FileFlow is a Flask and SQLite file organizer built around a simple idea: your f
 | SHA-256 duplicate review, skip, or quarantine | Image dimensions and file metadata | Safe file movement |
 | Recoverable duplicate cleanup | Exportable CSV file inventory | Custom folders, tags, and collections |
 | Bulk organization and undo | Collapsible directory tree and ZIP bundle | Activity history and analytics |
+| Password-protected sharing with expiry and revocation | Version snapshots and restore | Per-user share and version records |
 
 Supported categories include images, documents, spreadsheets, presentations, video, audio, code, archives, and other file types. Uploads are limited to **20 MB total** and **100 files per batch**. Exact duplicates are checked with SHA-256; skipping them is optional.
 
@@ -42,6 +43,10 @@ Batch rename accepts `{category}`, `{date}`, `{index}`, and `{original_name}` pl
 **Drop files** → **Review detected categories** → **Organize** → **Find them when you need them**
 
 Organization creates managed copies in your FileFlow workspace. Moving a file never overwrites an existing file; a safe numbered name is chosen instead. Moving a file to Trash keeps it restorable until you explicitly choose permanent deletion.
+
+Share links use random bearer tokens whose hashes are stored in SQLite. Links expire after 1, 7, or 30 days, can be password protected, and can be revoked by the owner. Passwords are stored as password hashes, not plaintext. A file rename or move keeps active links connected to that file; moving a file to Trash revokes its links. Shared links allow download only.
+
+Uploading a new version is an explicit action from a file preview. FileFlow saves the current managed copy as a version snapshot before replacing it, and restoring an older version preserves the current content as another snapshot. The initially uploaded copy remains in the workspace upload area. Version snapshots use additional storage.
 
 ## Built with
 
@@ -96,17 +101,17 @@ Resend also needs `FILEFLOW_SMTP_FROM` (or `FILEFLOW_EMAIL_FROM`) as its sender.
 python -m unittest discover -s tests
 ```
 
-The test suite covers authentication, password recovery, per-user file access, uploads, previews, custom rules, duplicate handling, image metadata, batch rename, undo, folders, trash, and CSRF enforcement.
+The test suite covers authentication, password recovery, per-user file access, uploads, previews, custom rules, duplicate handling, image metadata, batch rename, undo, folders, trash, CSRF enforcement, protected shares, expiry and revocation, and version restore.
 
 ## Deploy on Render
 
 This repository includes a Render Blueprint in [`render.yaml`](render.yaml). Connect the repository to Render and deploy the Blueprint, then configure the email environment variables if you want account verification and password-reset messages delivered.
 
-**Storage note:** the included free Render configuration stores data under `/tmp`, which is ephemeral. Files and SQLite data can be lost when the service restarts or redeploys. For durable production storage, use a plan with a persistent disk and set both `FILEFLOW_DATA_DIR` and `FILEFLOW_DB_PATH` to paths on that disk.
+**Storage note:** the included free Render configuration stores data under `/tmp`, which is ephemeral. Files, SQLite data, share records, and version history can be lost when the service restarts or redeploys. The current free Blueprint is intentionally unchanged; it does not provide durable production storage. Render's persistent disk requires a paid, single-instance service. Alternatively, use an S3-compatible object store for files and a separately durable database, then integrate and configure those services before production use. When using a Render disk, set both `FILEFLOW_DATA_DIR` and `FILEFLOW_DB_PATH` to paths under its mount path. The app preserves these existing environment variable overrides.
 
 ## Current scope
 
-AI document analysis, external file sharing, file version history, and administrative user management are not implemented yet. FileFlow does not advertise or simulate these features.
+AI document summaries and semantic analysis, email-based collaboration, external object-storage integration, file pagination, push notifications, and administrative user management are not implemented. FileFlow does not advertise or simulate AI features; automatic organization currently uses deterministic file-type detection and user-defined rules. A real AI summary feature needs a configured inference provider or a self-hosted model; the latter avoids per-request API fees but requires sufficient server resources and is not wired into this app.
 
 ---
 

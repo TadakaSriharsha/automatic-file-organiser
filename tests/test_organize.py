@@ -4,6 +4,7 @@ import zipfile
 import tempfile
 from io import BytesIO, StringIO
 from pathlib import Path
+from urllib.parse import urlparse
 from unittest.mock import patch
 
 from PIL import Image
@@ -279,6 +280,95 @@ class OrganizerTests(unittest.TestCase):
         self.assertIn("important", file["tags"])
         self.assertEqual(file["collection"], "Work")
         self.assertIn("Work", files.json["collections"])
+
+    def test_password_protected_share_expires_and_can_be_revoked(self):
+        self.assertEqual(self.organize([("shared.txt", b"private bytes")]).status_code, 200)
+        created = self.client.post("/api/shares", json={
+            "path": "Documents/shared.txt",
+            "expires_in_days": 7,
+            "password": "SharePass123"
+        })
+        self.assertEqual(created.status_code, 201)
+        share_url = urlparse(created.json["url"]).path
+
+        anonymous = app.test_client()
+        locked = anonymous.get(share_url)
+        self.assertEqual(locked.status_code, 200)
+        self.assertNotIn(b"private bytes", locked.data)
+        rejected = anonymous.post(share_url, data={"password": "incorrect"})
+        self.assertEqual(rejected.status_code, 401)
+        download = anonymous.post(share_url, data={"password": "SharePass123"})
+        self.assertEqual(download.status_code, 200)
+        self.assertEqual(download.data, b"private bytes")
+        self.assertEqual(download.headers["Cache-Control"], "private, no-store")
+        download.close()
+
+        with app_module.get_db() as connection:
+            record = connection.execute(
+                "SELECT password_hash FROM file_shares WHERE id = ?",
+                (created.json["id"],)
+            ).fetchone()
+            connection.execute(
+                "UPDATE file_shares SET expires_at = 1 WHERE id = ?",
+                (created.json["id"],)
+            )
+        self.assertNotEqual(record["password_hash"], "SharePass123")
+        self.assertEqual(anonymous.get(share_url).status_code, 404)
+
+        expiring = self.client.post("/api/shares", json={
+            "path": "Documents/shared.txt",
+            "expires_in_days": 1,
+            "password": ""
+        })
+        self.assertEqual(expiring.status_code, 201)
+        expiring_path = urlparse(expiring.json["url"]).path
+        self.assertEqual(self.client.delete(f"/api/shares/{expiring.json['id']}").status_code, 200)
+        self.assertEqual(anonymous.get(expiring_path).status_code, 404)
+
+    def test_share_remains_valid_after_a_file_is_renamed(self):
+        self.assertEqual(self.organize([("before.txt", b"share me")]).status_code, 200)
+        created = self.client.post("/api/shares", json={
+            "path": "Documents/before.txt",
+            "expires_in_days": 7
+        })
+        self.assertEqual(created.status_code, 201)
+
+        renamed = self.client.post("/api/files/rename", json={
+            "path": "Documents/before.txt",
+            "name": "after.txt"
+        })
+        self.assertEqual(renamed.status_code, 200)
+        anonymous = app.test_client()
+        download = anonymous.get(urlparse(created.json["url"]).path)
+        self.assertEqual(download.status_code, 200)
+        self.assertEqual(download.data, b"share me")
+        download.close()
+
+    def test_file_versions_preserve_current_content_and_restore_previous_version(self):
+        self.assertEqual(self.organize([("versioned.txt", b"original upload")]).status_code, 200)
+        versioned = self.client.post("/api/files/versions", data={
+            "path": "Documents/versioned.txt",
+            "file": (BytesIO(b"second version"), "versioned.txt")
+        }, content_type="multipart/form-data")
+        self.assertEqual(versioned.status_code, 201)
+        self.assertEqual(versioned.json["versions"][0]["size"], len(b"original upload"))
+
+        current = self.client.get("/files/download/Documents/versioned.txt")
+        self.assertEqual(current.data, b"second version")
+        current.close()
+        user_id = self.client.get("/api/auth/me").json["id"]
+        original_upload = app_module.DATA_DIR / "users" / str(user_id) / "uploads" / "versioned.txt"
+        self.assertEqual(original_upload.read_bytes(), b"original upload")
+
+        restored = self.client.post("/api/files/versions/restore", json={
+            "path": "Documents/versioned.txt",
+            "version_id": versioned.json["versions"][0]["id"]
+        })
+        self.assertEqual(restored.status_code, 200)
+        self.assertEqual(len(restored.json["versions"]), 2)
+        current = self.client.get("/files/download/Documents/versioned.txt")
+        self.assertEqual(current.data, b"original upload")
+        current.close()
 
     def test_custom_folders_move_rename_and_delete_files_without_overwriting(self):
         organized = self.organize([("folder-item.txt", b"folder data")])
