@@ -1502,11 +1502,12 @@ def api_file_versions():
         return jsonify({"error": "A file version cannot exceed 20 MB."}), 413
 
     workspace_versions = workspace / "versions"
-    workspace_versions.mkdir(parents=True, exist_ok=True)
     version_id = secrets.token_urlsafe(12)
     snapshot = workspace_versions / f"{version_id}.bin"
     temporary_path = None
+    replacement_applied = False
     try:
+        workspace_versions.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
             prefix=".fileflow-new-version-",
             dir=target.parent,
@@ -1519,9 +1520,13 @@ def api_file_versions():
         shutil.copy2(target, snapshot)
         os.replace(temporary_path, target)
         temporary_path = None
+        replacement_applied = True
         new_stat = target.stat()
         metadata = load_metadata(workspace)
-        item_metadata = metadata["files"].setdefault(relative_path, {})
+        item_metadata = metadata["files"].get(relative_path)
+        if not isinstance(item_metadata, dict):
+            item_metadata = {}
+            metadata["files"][relative_path] = item_metadata
         versions = item_metadata.get("versions", [])
         if not isinstance(versions, list):
             versions = []
@@ -1537,19 +1542,33 @@ def api_file_versions():
         item_metadata["sha256_size"] = new_stat.st_size
         item_metadata["sha256_mtime_ns"] = new_stat.st_mtime_ns
         if not save_metadata(metadata, workspace):
-            os.replace(snapshot, target)
+            try:
+                os.replace(snapshot, target)
+                replacement_applied = False
+            except OSError:
+                app.logger.exception("Could not roll back a file after its version history failed to save.")
+                return jsonify({"error": "Version history could not be saved and the previous file could not be restored."}), 500
             return jsonify({"error": "Could not save version history; the previous file was restored."}), 500
     except OSError:
         app.logger.exception("Could not save a new workspace file version.")
-        if snapshot.exists() and not target.exists():
+        if replacement_applied and snapshot.exists():
             try:
                 os.replace(snapshot, target)
+                replacement_applied = False
             except OSError:
                 app.logger.exception("Could not restore a file after a version upload failed.")
+        elif snapshot.exists():
+            try:
+                snapshot.unlink()
+            except OSError:
+                app.logger.exception("Could not clean up an incomplete file version.")
         return jsonify({"error": "Could not save the new file version."}), 500
     finally:
         if temporary_path and temporary_path.exists():
-            temporary_path.unlink()
+            try:
+                temporary_path.unlink()
+            except OSError:
+                app.logger.exception("Could not clean up a temporary file version.")
     return jsonify({
         "message": "New file version saved.",
         "versions": version_response(relative_path, load_metadata(workspace))
@@ -1577,12 +1596,15 @@ def restore_file_version():
     metadata = load_metadata(workspace)
     item_metadata = metadata["files"].get(relative_path)
     versions = item_metadata.get("versions", []) if isinstance(item_metadata, dict) else []
+    if not isinstance(versions, list):
+        versions = []
     version = next(
         (item for item in versions if isinstance(item, dict) and item.get("id") == version_id),
         None
     )
     versions_root = workspace / "versions"
-    snapshot = (workspace / version.get("stored_path", "")).resolve() if version else None
+    stored_path = version.get("stored_path") if isinstance(version, dict) else None
+    snapshot = (workspace / stored_path).resolve() if isinstance(stored_path, str) else None
     if (
         not version
         or not snapshot
@@ -1594,7 +1616,9 @@ def restore_file_version():
     current_version_id = secrets.token_urlsafe(12)
     current_snapshot = versions_root / f"{current_version_id}.bin"
     temporary_path = None
+    replacement_applied = False
     try:
+        versions_root.mkdir(parents=True, exist_ok=True)
         shutil.copy2(target, current_snapshot)
         with tempfile.NamedTemporaryFile(
             prefix=".fileflow-restore-version-",
@@ -1607,8 +1631,9 @@ def restore_file_version():
         old_digest = sha256_file(target)
         os.replace(temporary_path, target)
         temporary_path = None
+        replacement_applied = True
         new_stat = target.stat()
-        item_metadata["versions"].insert(0, {
+        versions.insert(0, {
             "id": current_version_id,
             "stored_path": current_snapshot.relative_to(workspace).as_posix(),
             "created_at": datetime.now(timezone.utc).isoformat(),
@@ -1619,19 +1644,33 @@ def restore_file_version():
         item_metadata["sha256_size"] = new_stat.st_size
         item_metadata["sha256_mtime_ns"] = new_stat.st_mtime_ns
         if not save_metadata(metadata, workspace):
-            os.replace(current_snapshot, target)
+            try:
+                os.replace(current_snapshot, target)
+                replacement_applied = False
+            except OSError:
+                app.logger.exception("Could not roll back a restored version after its history failed to save.")
+                return jsonify({"error": "Version history could not be saved and the previous file could not be restored."}), 500
             return jsonify({"error": "Could not save version history; the previous file was restored."}), 500
     except OSError:
         app.logger.exception("Could not restore a workspace file version.")
-        if current_snapshot.exists() and not target.exists():
+        if replacement_applied and current_snapshot.exists():
             try:
                 os.replace(current_snapshot, target)
+                replacement_applied = False
             except OSError:
                 app.logger.exception("Could not restore the current file after version restore failed.")
+        elif current_snapshot.exists():
+            try:
+                current_snapshot.unlink()
+            except OSError:
+                app.logger.exception("Could not clean up an incomplete restored file version.")
         return jsonify({"error": "Could not restore this file version."}), 500
     finally:
         if temporary_path and temporary_path.exists():
-            temporary_path.unlink()
+            try:
+                temporary_path.unlink()
+            except OSError:
+                app.logger.exception("Could not clean up a temporary restored file version.")
     return jsonify({
         "message": "Previous file version restored.",
         "versions": version_response(relative_path, load_metadata(workspace))
