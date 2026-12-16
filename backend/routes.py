@@ -552,7 +552,8 @@ def build_library():
                 "preview_type": "image" if path.suffix.lower() in {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg"} else ("pdf" if path.suffix.lower() == ".pdf" else ("text" if path.suffix.lower() in {".txt", ".md", ".csv", ".json", ".xml", ".html", ".css", ".js", ".log"} else "none")),
                 "favorite": item_metadata.get("favorite") is True,
                 "tags": item_metadata.get("tags", []) if isinstance(item_metadata.get("tags"), list) else [],
-                "collection": item_metadata.get("collection") if isinstance(item_metadata.get("collection"), str) else ""
+                "collection": item_metadata.get("collection") if isinstance(item_metadata.get("collection"), str) else "",
+                "versions_count": len(item_metadata.get("versions", [])) if isinstance(item_metadata.get("versions"), list) else 0
             })
     return sorted(files, key=lambda item: item["modified"], reverse=True)
 
@@ -745,6 +746,7 @@ def duplicate_review():
                         "file_metadata": item_metadata
                     }
                     moved.append((target, trashed_path))
+                    revoke_file_shares(user["id"], relative_path)
 
                 if moved and not save_metadata(metadata, workspace):
                     for original_path, current_path in reversed(moved):
@@ -1373,6 +1375,266 @@ def api_files():
     })
 
 
+@app.route("/api/shares", methods=["GET", "POST"])
+@login_required
+def api_shares():
+    user = current_user()
+    if request.method == "GET":
+        with get_db() as connection:
+            shares = connection.execute(
+                "SELECT id, file_path, expires_at, created_at FROM file_shares "
+                "WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ? "
+                "ORDER BY created_at DESC",
+                (user["id"], int(time.time()))
+            ).fetchall()
+        return jsonify({"shares": [
+            {
+                "id": share["id"],
+                "path": share["file_path"],
+                "filename": Path(share["file_path"]).name,
+                "expires_at": datetime.fromtimestamp(share["expires_at"], timezone.utc).isoformat(),
+                "created_at": share["created_at"]
+            }
+            for share in shares
+        ]})
+
+    payload = request.get_json(silent=True) or {}
+    relative_path = payload.get("path")
+    expires_in_days = payload.get("expires_in_days")
+    password = payload.get("password", "")
+    if (
+        not isinstance(relative_path, str)
+        or type(expires_in_days) is not int
+        or expires_in_days not in {1, 7, 30}
+        or not isinstance(password, str)
+        or len(password) > 128
+        or (password and len(password) < 8)
+    ):
+        return jsonify({"error": "Choose a file, an expiry of 1, 7 or 30 days, and an optional password of at least 8 characters."}), 400
+    workspace = current_workspace()
+    organized_root = workspace / "organized"
+    target = (organized_root / relative_path).resolve()
+    if not is_within_directory(organized_root, target) or not target.is_file():
+        return jsonify({"error": "File not found."}), 404
+
+    token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    expires_at = int(time.time()) + expires_in_days * 24 * 60 * 60
+    created_at = datetime.now(timezone.utc).isoformat()
+    password_hash = generate_password_hash(password) if password else None
+    with get_db() as connection:
+        cursor = connection.execute(
+            "INSERT INTO file_shares (user_id, file_path, token_hash, password_hash, expires_at, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (user["id"], relative_path, token_hash, password_hash, expires_at, created_at)
+        )
+    return jsonify({
+        "id": cursor.lastrowid,
+        "url": url_for("public_share", token=token, _external=True),
+        "expires_at": datetime.fromtimestamp(expires_at, timezone.utc).isoformat(),
+        "password_protected": bool(password_hash)
+    }), 201
+
+
+@app.route("/api/shares/<int:share_id>", methods=["DELETE"])
+@login_required
+def revoke_share(share_id):
+    user = current_user()
+    with get_db() as connection:
+        cursor = connection.execute(
+            "UPDATE file_shares SET revoked_at = ? "
+            "WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
+            (datetime.now(timezone.utc).isoformat(), share_id, user["id"])
+        )
+    if cursor.rowcount != 1:
+        return jsonify({"error": "Share link not found."}), 404
+    return jsonify({"message": "Share link revoked."})
+
+
+def version_response(relative_path, metadata):
+    item = metadata["files"].get(relative_path, {})
+    versions = item.get("versions", []) if isinstance(item, dict) else []
+    return [
+        {
+            "id": version["id"],
+            "created_at": version["created_at"],
+            "size": version["size"],
+            "size_label": format_size(version["size"])
+        }
+        for version in versions
+        if isinstance(version, dict)
+        and isinstance(version.get("id"), str)
+        and isinstance(version.get("created_at"), str)
+        and isinstance(version.get("size"), int)
+    ]
+
+
+@app.route("/api/files/versions", methods=["GET", "POST"])
+@login_required
+def api_file_versions():
+    workspace = current_workspace()
+    organized_root = workspace / "organized"
+    if request.method == "GET":
+        relative_path = request.args.get("path", "")
+        target = (organized_root / relative_path).resolve()
+        if not relative_path or not is_within_directory(organized_root, target) or not target.is_file():
+            return jsonify({"error": "File not found."}), 404
+        return jsonify({"versions": version_response(relative_path, load_metadata(workspace))})
+
+    relative_path = request.form.get("path", "")
+    upload = request.files.get("file")
+    target = (organized_root / relative_path).resolve()
+    if (
+        not relative_path
+        or not is_within_directory(organized_root, target)
+        or not target.is_file()
+        or upload is None
+        or not upload.filename
+    ):
+        return jsonify({"error": "Choose an existing file and a replacement version."}), 400
+    upload.stream.seek(0, os.SEEK_END)
+    upload_size = upload.stream.tell()
+    upload.stream.seek(0)
+    if upload_size > MAX_UPLOAD_SIZE:
+        return jsonify({"error": "A file version cannot exceed 20 MB."}), 413
+
+    workspace_versions = workspace / "versions"
+    workspace_versions.mkdir(parents=True, exist_ok=True)
+    version_id = secrets.token_urlsafe(12)
+    snapshot = workspace_versions / f"{version_id}.bin"
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            prefix=".fileflow-new-version-",
+            dir=target.parent,
+            delete=False
+        ) as temporary_file:
+            temporary_path = Path(temporary_file.name)
+        upload.save(temporary_path)
+        old_stat = target.stat()
+        old_digest = sha256_file(target)
+        shutil.copy2(target, snapshot)
+        os.replace(temporary_path, target)
+        temporary_path = None
+        new_stat = target.stat()
+        metadata = load_metadata(workspace)
+        item_metadata = metadata["files"].setdefault(relative_path, {})
+        versions = item_metadata.get("versions", [])
+        if not isinstance(versions, list):
+            versions = []
+        versions.insert(0, {
+            "id": version_id,
+            "stored_path": snapshot.relative_to(workspace).as_posix(),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "size": old_stat.st_size,
+            "sha256": old_digest
+        })
+        item_metadata["versions"] = versions
+        item_metadata["sha256"] = sha256_file(target)
+        item_metadata["sha256_size"] = new_stat.st_size
+        item_metadata["sha256_mtime_ns"] = new_stat.st_mtime_ns
+        if not save_metadata(metadata, workspace):
+            os.replace(snapshot, target)
+            return jsonify({"error": "Could not save version history; the previous file was restored."}), 500
+    except OSError:
+        app.logger.exception("Could not save a new workspace file version.")
+        if snapshot.exists() and not target.exists():
+            try:
+                os.replace(snapshot, target)
+            except OSError:
+                app.logger.exception("Could not restore a file after a version upload failed.")
+        return jsonify({"error": "Could not save the new file version."}), 500
+    finally:
+        if temporary_path and temporary_path.exists():
+            temporary_path.unlink()
+    return jsonify({
+        "message": "New file version saved.",
+        "versions": version_response(relative_path, load_metadata(workspace))
+    }), 201
+
+
+@app.route("/api/files/versions/restore", methods=["POST"])
+@login_required
+def restore_file_version():
+    payload = request.get_json(silent=True) or {}
+    relative_path = payload.get("path")
+    version_id = payload.get("version_id")
+    if (
+        not isinstance(relative_path, str)
+        or not isinstance(version_id, str)
+        or not re.fullmatch(r"[A-Za-z0-9_-]{16}", version_id)
+    ):
+        return jsonify({"error": "Choose a valid file version."}), 400
+
+    workspace = current_workspace()
+    organized_root = workspace / "organized"
+    target = (organized_root / relative_path).resolve()
+    if not is_within_directory(organized_root, target) or not target.is_file():
+        return jsonify({"error": "File not found."}), 404
+    metadata = load_metadata(workspace)
+    item_metadata = metadata["files"].get(relative_path)
+    versions = item_metadata.get("versions", []) if isinstance(item_metadata, dict) else []
+    version = next(
+        (item for item in versions if isinstance(item, dict) and item.get("id") == version_id),
+        None
+    )
+    versions_root = workspace / "versions"
+    snapshot = (workspace / version.get("stored_path", "")).resolve() if version else None
+    if (
+        not version
+        or not snapshot
+        or not is_within_directory(versions_root, snapshot)
+        or not snapshot.is_file()
+    ):
+        return jsonify({"error": "File version not found."}), 404
+
+    current_version_id = secrets.token_urlsafe(12)
+    current_snapshot = versions_root / f"{current_version_id}.bin"
+    temporary_path = None
+    try:
+        shutil.copy2(target, current_snapshot)
+        with tempfile.NamedTemporaryFile(
+            prefix=".fileflow-restore-version-",
+            dir=target.parent,
+            delete=False
+        ) as temporary_file:
+            temporary_path = Path(temporary_file.name)
+        shutil.copyfile(snapshot, temporary_path)
+        old_stat = target.stat()
+        old_digest = sha256_file(target)
+        os.replace(temporary_path, target)
+        temporary_path = None
+        new_stat = target.stat()
+        item_metadata["versions"].insert(0, {
+            "id": current_version_id,
+            "stored_path": current_snapshot.relative_to(workspace).as_posix(),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "size": old_stat.st_size,
+            "sha256": old_digest
+        })
+        item_metadata["sha256"] = sha256_file(target)
+        item_metadata["sha256_size"] = new_stat.st_size
+        item_metadata["sha256_mtime_ns"] = new_stat.st_mtime_ns
+        if not save_metadata(metadata, workspace):
+            os.replace(current_snapshot, target)
+            return jsonify({"error": "Could not save version history; the previous file was restored."}), 500
+    except OSError:
+        app.logger.exception("Could not restore a workspace file version.")
+        if current_snapshot.exists() and not target.exists():
+            try:
+                os.replace(current_snapshot, target)
+            except OSError:
+                app.logger.exception("Could not restore the current file after version restore failed.")
+        return jsonify({"error": "Could not restore this file version."}), 500
+    finally:
+        if temporary_path and temporary_path.exists():
+            temporary_path.unlink()
+    return jsonify({
+        "message": "Previous file version restored.",
+        "versions": version_response(relative_path, load_metadata(workspace))
+    })
+
+
 @app.route("/api/files/export.csv")
 @login_required
 def export_file_inventory():
@@ -1451,6 +1713,7 @@ def rename_file():
         except OSError:
             app.logger.exception("Could not roll back a file rename after metadata save failed.")
         return jsonify({"error": "Could not save file metadata."}), 500
+    update_share_file_path(user["id"], relative_path, destination.relative_to(organized_root).as_posix())
     return jsonify({
         "message": "File renamed.",
         "path": destination.relative_to(organized_root).as_posix(),
@@ -1558,6 +1821,12 @@ def batch_rename_files():
             except OSError:
                 app.logger.exception("Could not roll back a batch rename after metadata save failed.")
         return jsonify({"error": "Could not save file metadata."}), 500
+    for old_path, source, destination in changes:
+        update_share_file_path(
+            user_id=current_user()["id"],
+            old_path=old_path,
+            new_path=destination.relative_to(organized_root).as_posix()
+        )
     return jsonify({"message": f"Renamed {len(changes)} file{'s' if len(changes) != 1 else ''}.", "renamed": len(changes)})
 
 
