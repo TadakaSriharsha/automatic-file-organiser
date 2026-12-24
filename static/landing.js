@@ -34,15 +34,23 @@
 
       preview.style.setProperty("--workspace-tilt-x", `${(0.5 - vertical) * 4}deg`);
       preview.style.setProperty("--workspace-tilt-y", `${(horizontal - 0.5) * 5}deg`);
+      preview.style.setProperty("--pointer-x", `${horizontal * 100}%`);
+      preview.style.setProperty("--pointer-y", `${vertical * 100}%`);
       scene?.style.setProperty("--scene-x", `${(horizontal - 0.5) * 34}px`);
       scene?.style.setProperty("--scene-y", `${(vertical - 0.5) * 28}px`);
+      scene?.style.setProperty("--scene-tilt-x", `${(0.5 - vertical) * 2.8}deg`);
+      scene?.style.setProperty("--scene-tilt-y", `${(horizontal - 0.5) * 3.2}deg`);
     });
 
     hero.addEventListener("pointerleave", () => {
       preview.style.removeProperty("--workspace-tilt-x");
       preview.style.removeProperty("--workspace-tilt-y");
+      preview.style.removeProperty("--pointer-x");
+      preview.style.removeProperty("--pointer-y");
       scene?.style.removeProperty("--scene-x");
       scene?.style.removeProperty("--scene-y");
+      scene?.style.removeProperty("--scene-tilt-x");
+      scene?.style.removeProperty("--scene-tilt-y");
     });
   }
 
