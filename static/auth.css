@@ -386,6 +386,42 @@ body::after { border-color:rgba(255,157,79,.08); }
   .auth-card,.auth-button,.site-cta,.feature-card,.step-card,.audience-grid article,.privacy-section,.final-cta,.faq-list details { transition:none; }
 }
 
+/* Add depth to the landing illustration without changing its layout. */
+.orbital-stage {
+  transform-style:preserve-3d;
+  transform:rotateX(var(--scene-tilt-x,0deg)) rotateY(var(--scene-tilt-y,0deg));
+  transition:transform .35s cubic-bezier(.2,.8,.2,1);
+}
+.orbit-file { transform:translateZ(28px); }
+.orbit-stat { transform:translateZ(42px); }
+.workspace-preview {
+  backdrop-filter:blur(18px);
+  transform-style:preserve-3d;
+}
+.workspace-preview::after {
+  position:absolute;
+  z-index:4;
+  inset:0;
+  border-radius:inherit;
+  background:
+    radial-gradient(380px circle at var(--pointer-x,50%) var(--pointer-y,0%),rgba(210,232,255,.13),transparent 62%),
+    linear-gradient(125deg,rgba(255,255,255,.055),transparent 28%);
+  content:"";
+  opacity:.75;
+  pointer-events:none;
+}
+.preview-summary>div { transform:translateZ(10px); }
+.feature-card,.step-card,.audience-grid article,.final-cta {
+  backface-visibility:hidden;
+}
+@media (max-width:900px) {
+  .orbital-stage { transform:none; }
+  .orbit-file,.orbit-stat { transform:none; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .orbital-stage { transition:none; }
+}
+
 :root {
   --auth-bg:#080d1c;
   --auth-panel:rgba(13,22,44,.94);
